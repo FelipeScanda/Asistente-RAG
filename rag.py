@@ -4,8 +4,7 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 
-from embedding import search as search_semantic
-from search import search_structured
+from search_variant import search_structured
 from web_search import search_pubmed
 
 
@@ -21,10 +20,8 @@ búsqueda semántica y buscar_en_internet, prioriza buscar_en_internet.
 
 Selecciona la herramienta siguiendo este orden:
 1. buscar_estructuradamente: cuando se mencione explícitamente un rs_id, un gen
-   o un cromosoma y la respuesta pueda obtenerse de la base local.
-2. buscar_semanticamente: solo para preguntas sobre variantes presentes en la
-   base local que no tengan filtros exactos.
-3. buscar_en_internet: para conceptos, mecanismos biológicos, evidencia
+   o un cromosoma y la respuesta pueda obtenerse de la base local GenomIA.
+2. buscar_en_internet: para conceptos, mecanismos biológicos, evidencia
    científica, información reciente, preguntas que pidan bibliografía o toda
    pregunta cuya respuesta no esté claramente limitada a la base local.
 
@@ -51,49 +48,21 @@ no llames herramientas y responde normalmente en español.
 """.strip()
 
 
-def format_semantic_results(rows):
-    """Convierte las filas vectoriales en datos serializables para el modelo."""
-
-    return [
-        {
-            "rs_id": rs_id,
-            "gene": gene,
-            "content": content,
-            "distance": distance,
-        }
-        for rs_id, gene, content, distance in rows
-    ]
-
-
 def format_structured_results(filters, rows):
     """Convierte las filas de PostgreSQL en datos serializables para el modelo."""
 
     return {
         "filters": filters,
-        "results": [
-            {"rs_id": rs_id, "gene": gene, "content": content}
-            for rs_id, gene, content in rows
-        ],
+        "results": rows,
     }
 
 
 @tool
-def buscar_semanticamente(consulta: str, limite: int = 5) -> str:
-    """Busca variantes por similitud semántica.
-
-    Úsala para preguntas genómicas conceptuales que no identifican de forma
-    explícita una variante, un gen o un cromosoma.
-    """
-
-    rows = search_semantic(consulta, k=limite)
-    return json.dumps(format_semantic_results(rows), ensure_ascii=False)
-
-
-@tool
 def buscar_estructuradamente(consulta: str, limite: int = 5) -> str:
-    """Busca variantes usando filtros exactos de rs_id, gen o cromosoma.
+    """Busca variantes de GenomIA por rsID, gen o cromosoma.
 
-    Úsala cuando la pregunta mencione explícitamente alguno de esos datos.
+    Recupera identificadores dbSNP, placements y anotaciones. Úsala cuando la
+    pregunta mencione explícitamente alguno de esos datos.
     """
 
     filters, rows = search_structured(consulta, k=limite)
@@ -110,7 +79,7 @@ def buscar_en_internet(consulta: str, limite: int = 3) -> str:
 
     return json.dumps(search_pubmed(consulta, limit=limite), ensure_ascii=False)
 
-TOOLS = [buscar_semanticamente, buscar_estructuradamente, buscar_en_internet]
+TOOLS = [buscar_estructuradamente, buscar_en_internet]
 TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}
 
 LLM = ChatOllama(model=LLM_MODEL, base_url=OLLAMA_BASE_URL, temperature=0, reasoning=False)
