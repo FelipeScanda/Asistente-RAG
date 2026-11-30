@@ -4,6 +4,7 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 
+from population_frequency import search_population_frequencies
 from search_variant import search_structured
 from web_search import search_pubmed
 
@@ -21,7 +22,10 @@ búsqueda semántica y buscar_en_internet, prioriza buscar_en_internet.
 Selecciona la herramienta siguiendo este orden:
 1. buscar_estructuradamente: cuando se mencione explícitamente un rs_id, un gen
    o un cromosoma y la respuesta pueda obtenerse de la base local GenomIA.
-2. buscar_en_internet: para conceptos, mecanismos biológicos, evidencia
+2. consultar_frecuencia_poblacional: cuando se pregunte por frecuencia alélica,
+   prevalencia o comparación de una variante entre poblaciones. Si se menciona
+   una población, entrégala como el parámetro poblacion.
+3. buscar_en_internet: para conceptos, mecanismos biológicos, evidencia
    científica, información reciente, preguntas que pidan bibliografía o toda
    pregunta cuya respuesta no esté claramente limitada a la base local.
 
@@ -66,7 +70,37 @@ def buscar_estructuradamente(consulta: str, limite: int = 5) -> str:
     """
 
     filters, rows = search_structured(consulta, k=limite)
-    return json.dumps(format_structured_results(filters, rows), ensure_ascii=False)
+    return json.dumps(
+        format_structured_results(filters, rows),
+        ensure_ascii=False,
+        default=str,
+    )
+
+
+@tool
+def consultar_frecuencia_poblacional(
+    consulta: str,
+    poblacion: str | None = None,
+    limite: int = 20,
+) -> str:
+    """Consulta frecuencias alélicas de GenomIA por variante y población.
+
+    Úsala para preguntas de frecuencia, prevalencia o comparación entre
+    poblaciones. ``poblacion`` acepta el código (por ejemplo, CHL) o nombre
+    exacto; si se omite, busca en todas las poblaciones disponibles.
+    """
+
+    filters, rows = search_population_frequencies(
+        consulta,
+        population=poblacion,
+        k=limite,
+    )
+    return json.dumps(
+        {"filters": filters, "population": poblacion, "results": rows},
+        ensure_ascii=False,
+        default=str,
+    )
+
 
 @tool
 def buscar_en_internet(consulta: str, limite: int = 3) -> str:
@@ -79,7 +113,11 @@ def buscar_en_internet(consulta: str, limite: int = 3) -> str:
 
     return json.dumps(search_pubmed(consulta, limit=limite), ensure_ascii=False)
 
-TOOLS = [buscar_estructuradamente, buscar_en_internet]
+TOOLS = [
+    buscar_estructuradamente,
+    consultar_frecuencia_poblacional,
+    buscar_en_internet,
+]
 TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}
 
 LLM = ChatOllama(model=LLM_MODEL, base_url=OLLAMA_BASE_URL, temperature=0, reasoning=False)
