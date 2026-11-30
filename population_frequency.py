@@ -30,6 +30,15 @@ def build_privacy_notice(rows):
     )
 
 
+def list_populations():
+    """Catálogo de poblaciones (código y nombre) para orientar al LLM."""
+
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT code, name FROM population ORDER BY code")
+            return cur.fetchall()
+
+
 def available_populations(filters):
     """Códigos de población con frecuencias para las variantes filtradas."""
 

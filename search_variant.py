@@ -198,10 +198,16 @@ def search_structured(question, k=5):
             ), '[]'::jsonb) AS placements,
             COALESCE((
                 SELECT jsonb_agg(DISTINCT jsonb_build_object(
-                    'gene_symbol', va.gene_symbol, 'consequence', va.consequence,
+                    'annotation_type', va.annotation_type,
+                    'gene_symbol', va.gene_symbol, 'transcript_id', va.transcript_id,
+                    'consequence', va.consequence,
+                    'hgvs', va.payload->>'hgvs',
+                    'protein_change', va.payload->>'protein_change',
+                    'allele', va.payload->>'allele',
                     'clinical_significance', va.clinical_significance,
-                    'evidence_level', va.evidence_level, 'source_name', va.source_name,
-                    'source_version', va.source_version
+                    'conditions', va.payload->'conditions',
+                    'evidence_level', va.evidence_level, 'citation_id', va.citation_id,
+                    'source_name', va.source_name, 'source_version', va.source_version
                 ))
                 FROM variant_annotation va
                 WHERE va.variant_id = v.variant_id

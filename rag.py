@@ -28,9 +28,12 @@ from evidence import (
     pubmed_evidence,
     variant_evidence,
 )
+import psycopg
+
 from population_frequency import (
     available_populations,
     build_privacy_notice,
+    list_populations,
     search_population_frequencies,
 )
 from search_variant import search_structured
@@ -51,9 +54,9 @@ Herramientas disponibles:
 - consultar_frecuencia_poblacional: frecuencias alélicas de la base GenomIA por
   población. Úsala para frecuencia, prevalencia o comparación entre
   poblaciones. Entrega el parámetro poblacion solo si el usuario nombra una
-  población; para comparar poblaciones o si no se nombra ninguna, omítelo y
-  la herramienta devolverá todas las disponibles. Nunca inventes códigos de
-  población.
+  población, usando el código exacto de la lista de la herramienta; para
+  comparar poblaciones o si no se nombra ninguna, omítelo y la herramienta
+  devolverá todas las disponibles. Nunca inventes códigos de población.
 - buscar_en_internet: literatura científica de PubMed. Úsala para conceptos,
   mecanismos biológicos, evidencia clínica, información reciente o cuando se
   pida bibliografía. Escribe el parámetro consulta en inglés, con términos
@@ -84,8 +87,12 @@ Cómo responder:
   con individuos analizados.
 - Si una herramienta devuelve un error, informa que no se pudo consultar esa
   fuente y no completes la respuesta con conocimiento propio.
-- Si el resultado incluye un aviso de privacidad, agrega una línea que comience
-  con "Aviso de privacidad:" y lo explique.
+- Solo si el resultado de una herramienta contiene una línea "Aviso de
+  privacidad:", agrega a tu respuesta una línea que comience con "Aviso de
+  privacidad:" y lo explique. Si no la contiene, no escribas avisos de
+  privacidad.
+- Mantén los nombres de condiciones, genes y consecuencias tal como aparecen en
+  las evidencias; si los traduces, conserva el original entre paréntesis.
 """.strip()
 
 PROMPT_VERSION = hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:12]
@@ -122,7 +129,7 @@ def consultar_frecuencia_poblacional(
     """Consulta frecuencias alélicas de GenomIA por variante y población.
 
     Úsala para preguntas de frecuencia, prevalencia o comparación entre
-    poblaciones. ``poblacion`` acepta el código (por ejemplo, CHL) o nombre
+    poblaciones. ``poblacion`` acepta el código de la lista (por ejemplo, SYN_CHL_SUR) o el nombre
     exacto; si se omite, busca en todas las poblaciones disponibles.
     """
 
@@ -173,6 +180,30 @@ def buscar_en_internet(consulta: str, limite: int = 3) -> str:
         [pubmed_evidence(source) for source in result["sources"]],
     )
 
+
+def add_population_catalog(selected_tool):
+    """Agrega a la descripción de la herramienta los códigos de población.
+
+    Sin esta lista, el modelo inventaba códigos (por ejemplo "CHL") cuando el
+    usuario nombraba una población con sus propias palabras. Si la base no
+    responde, la herramienta conserva su descripción original.
+    """
+
+    try:
+        populations = list_populations()
+    except psycopg.Error:
+        logger.warning("No se pudo leer el catálogo de poblaciones", exc_info=True)
+        return
+
+    if populations:
+        catalog = "; ".join(f"{row['code']} = {row['name']}" for row in populations)
+        selected_tool.description += (
+            "\n\nCódigos de población disponibles (usa el código exacto en "
+            f"poblacion): {catalog}."
+        )
+
+
+add_population_catalog(consultar_frecuencia_poblacional)
 
 TOOLS = [
     buscar_estructuradamente,

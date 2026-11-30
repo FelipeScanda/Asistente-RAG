@@ -40,6 +40,29 @@ set -a; source .env; set +a
 Para el esquema y los datos de prueba de GenomIA, ver el repositorio
 `genomia-db-main` (`desing/GenomIA v01.5.sql` y `seeds/test_genetic_data.sql`).
 
+## Datos de prueba
+
+`scripts/build_test_data.py` carga en GenomIA un conjunto de prueba híbrido:
+
+- **Real (dbSNP/ClinVar):** 57 variantes curadas (`seeds/curated_variants.json`)
+  con ubicación GRCh38, gen, consecuencia, significancia clínica, condiciones y
+  frecuencias de 1000 Genomes, gnomAD, TOPMed, PAGE y KRGDB.
+- **Sintético:** cohortes chilenas ficticias `SYN_CHL_*` (Norte, Centro, Sur,
+  Total y una enmascarada) con frecuencias deterministas. **No representan a la
+  población chilena.**
+- **Huecos intencionales** para probar el rechazo: variantes sin frecuencias
+  chilenas (`rs199474657`, `rs80357906`, `rs3918290`, `rs75527207`) o sin
+  alguna región (`rs1815739`, `rs671`, `rs4680`), y un rsID fusionado
+  (`rs80357713` → `rs80357783`).
+- Opcional `--chr22`: 10.000 variantes de `data/documents.jsonl` para volumen.
+
+```bash
+python -m scripts.build_test_data fetch          # solo si cambia la lista; requiere internet
+python -m scripts.build_test_data load --chr22   # idempotente; --reset para recargar
+python -m scripts.build_test_data summary        # resumen para la caracterización
+python -m scripts.build_test_data reset          # elimina solo estos datos
+```
+
 ## Ejecutar
 
 ```bash

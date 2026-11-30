@@ -39,20 +39,52 @@ def _truncate(text, max_chars):
 
 
 def _dbsnp_ids(identifiers):
-    """Acepta tanto objetos {accession: ...} como textos simples."""
+    """Acepta tanto objetos {accession, status} como textos simples.
+
+    Los rsID fusionados o retirados se marcan para que el modelo sepa que no
+    son el identificador vigente.
+    """
 
     ids = []
     for identifier in identifiers or []:
-        accession = identifier.get("accession") if isinstance(identifier, dict) else identifier
-        if accession and accession not in ids:
+        if isinstance(identifier, dict):
+            accession = identifier.get("accession")
+            status = identifier.get("status")
+            if accession and status and status != "active":
+                accession = f"{accession} [{status}]"
+        else:
+            accession = identifier
+        if accession and str(accession) not in ids:
             ids.append(str(accession))
     return ids
+
+
+def _annotation_text(annotation):
+    """Describe una anotación mostrando solo los campos con valor."""
+
+    fields = [
+        ("alelo", annotation.get("allele")),
+        ("gen", annotation.get("gene_symbol")),
+        ("transcrito", annotation.get("transcript_id")),
+        ("HGVS", annotation.get("hgvs")),
+        ("cambio proteico", annotation.get("protein_change")),
+        ("consecuencia", annotation.get("consequence")),
+        ("significancia clínica", annotation.get("clinical_significance")),
+        ("condiciones", ", ".join(annotation.get("conditions") or []) or None),
+        ("estado de revisión", annotation.get("evidence_level")),
+        ("registro", annotation.get("citation_id")),
+    ]
+    details = ", ".join(f"{label} {value}" for label, value in fields if value)
+    kind = annotation.get("annotation_type")
+    source = f"{_value(annotation.get('source_name'))} {_value(annotation.get('source_version'))}"
+    header = f"Anotación {kind} ({source})" if kind else f"Anotación ({source})"
+    return f"{header}: {details or 'sin detalles'}."
 
 
 def _frequency_text(frequency):
     if frequency is None:
         return NOT_REPORTED
-    number = float(frequency)
+    number = round(float(frequency), 4)
     return f"{number:.4f} ({number * 100:.2f} %)"
 
 
@@ -80,14 +112,13 @@ def variant_evidence(row):
 
     sources = []
     for annotation in row.get("annotations") or []:
-        source = f"{_value(annotation.get('source_name'))} {_value(annotation.get('source_version'))}"
-        sources.append(source)
-        lines.append(
-            f"Anotación ({source}): gen {_value(annotation.get('gene_symbol'))}, "
-            f"consecuencia {_value(annotation.get('consequence'))}, "
-            f"significancia clínica {_value(annotation.get('clinical_significance'))}, "
-            f"nivel de evidencia {_value(annotation.get('evidence_level'))}."
+        sources.append(
+            f"{_value(annotation.get('source_name'))} {_value(annotation.get('source_version'))}"
         )
+        lines.append(_annotation_text(annotation))
+
+    if not row.get("annotations"):
+        lines.append("Sin anotaciones de gen, consecuencia ni significancia clínica.")
 
     citation = f"Base GenomIA: variante {label}"
     if sources:
