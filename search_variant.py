@@ -1,18 +1,18 @@
 """Búsqueda estructurada del catálogo de variantes de GenomIA."""
 
-import os
 import re
 
 import langextract as lx
 import psycopg
 from psycopg.rows import dict_row
 
-
-# Puede sobrescribirse, por ejemplo, con:
-# export GENOMIA_DATABASE_URL='postgresql://usuario:clave@host:5432/genomia'
-DATABASE_URL = os.getenv("GENOMIA_DATABASE_URL", "dbname=genomia host=/tmp")
-OLLAMA_URL = "http://localhost:11434"
-MODEL = "qwen3:8b"
+from config import (
+    DATABASE_URL,
+    DB_CONNECT_TIMEOUT,
+    EXTRACTION_MODEL,
+    OLLAMA_BASE_URL,
+    OLLAMA_TIMEOUT,
+)
 
 
 PROMPT = """
@@ -55,15 +55,85 @@ EXAMPLES = [
 ]
 
 
+def validate_question(question):
+    """Normaliza la consulta y rechaza valores vacíos o que no sean texto."""
+
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("La consulta debe ser un texto no vacío.")
+
+    return question.strip()
+
+
+def connect():
+    """Abre una conexión a GenomIA con filas como diccionarios."""
+
+    return psycopg.connect(
+        DATABASE_URL,
+        row_factory=dict_row,
+        connect_timeout=DB_CONNECT_TIMEOUT,
+    )
+
+
+def build_variant_conditions(filters, variant_column):
+    """Construye condiciones SQL para rs_id, gen y cromosoma.
+
+    ``variant_column`` es la columna con el ``variant_id`` de la consulta
+    externa (por ejemplo ``v.variant_id`` o ``af.variant_id``). Es siempre un
+    literal del código, nunca texto del usuario; los valores van como
+    parámetros para evitar inyección SQL.
+    """
+
+    conditions = []
+    parameters = []
+
+    if "rs_id" in filters:
+        rs_number = filters["rs_id"][2:]
+        conditions.append(
+            f"""EXISTS (
+                SELECT 1 FROM external_identifier ei_filter
+                WHERE ei_filter.variant_id = {variant_column}
+                  AND lower(ei_filter.namespace) = 'dbsnp'
+                  AND lower(ei_filter.accession) IN (%s, %s)
+            )"""
+        )
+        parameters.extend([filters["rs_id"].lower(), rs_number])
+
+    if "gene" in filters:
+        conditions.append(
+            f"""EXISTS (
+                SELECT 1 FROM variant_annotation va_filter
+                WHERE va_filter.variant_id = {variant_column}
+                  AND upper(va_filter.gene_symbol) = %s
+            )"""
+        )
+        parameters.append(filters["gene"])
+
+    if "chromosome" in filters:
+        chromosome = filters["chromosome"]
+        aliases = ["M", "MT"] if chromosome in {"M", "MT"} else [chromosome]
+        conditions.append(
+            f"""EXISTS (
+                SELECT 1 FROM variant_placement vp_filter
+                WHERE vp_filter.variant_id = {variant_column}
+                  AND upper(regexp_replace(vp_filter.contig, '^chr', '', 'i')) = ANY(%s)
+            )"""
+        )
+        parameters.append(aliases)
+
+    return conditions, parameters
+
+
 def extract_filters(question):
     """Extrae filtros explícitos para las entidades del esquema GenomIA."""
 
     result = lx.extract(
-        text_or_documents=question,
+        text_or_documents=validate_question(question),
         prompt_description=PROMPT,
         examples=EXAMPLES,
-        model_id=MODEL,
-        model_url=OLLAMA_URL,
+        model_id=EXTRACTION_MODEL,
+        model_url=OLLAMA_BASE_URL,
+        language_model_params={"timeout": int(OLLAMA_TIMEOUT)},
+        show_progress=False,
     )
     filters = {}
 
@@ -101,42 +171,7 @@ def search_structured(question, k=5):
     if not filters:
         return filters, []
 
-    conditions = []
-    parameters = []
-
-    if "rs_id" in filters:
-        rs_number = filters["rs_id"][2:]
-        conditions.append(
-            """EXISTS (
-                SELECT 1 FROM external_identifier ei_filter
-                WHERE ei_filter.variant_id = v.variant_id
-                  AND lower(ei_filter.namespace) = 'dbsnp'
-                  AND lower(ei_filter.accession) IN (%s, %s)
-            )"""
-        )
-        parameters.extend([filters["rs_id"].lower(), rs_number])
-
-    if "gene" in filters:
-        conditions.append(
-            """EXISTS (
-                SELECT 1 FROM variant_annotation va_filter
-                WHERE va_filter.variant_id = v.variant_id
-                  AND upper(va_filter.gene_symbol) = %s
-            )"""
-        )
-        parameters.append(filters["gene"])
-
-    if "chromosome" in filters:
-        chromosome = filters["chromosome"]
-        aliases = ["M", "MT"] if chromosome in {"M", "MT"} else [chromosome]
-        conditions.append(
-            """EXISTS (
-                SELECT 1 FROM variant_placement vp_filter
-                WHERE vp_filter.variant_id = v.variant_id
-                  AND upper(regexp_replace(vp_filter.contig, '^chr', '', 'i')) = ANY(%s)
-            )"""
-        )
-        parameters.append(aliases)
+    conditions, parameters = build_variant_conditions(filters, "v.variant_id")
 
     sql = f"""
         SELECT
@@ -178,7 +213,7 @@ def search_structured(question, k=5):
     """
     parameters.append(max(1, min(int(k), 50)))
 
-    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+    with connect() as conn:
         with conn.cursor() as cur:
             cur.execute(sql, parameters)
             rows = cur.fetchall()

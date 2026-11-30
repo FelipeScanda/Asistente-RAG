@@ -1,9 +1,33 @@
 """Consultas de frecuencia alélica poblacional para GenomIA."""
 
-import psycopg
-from psycopg.rows import dict_row
+from search_variant import build_variant_conditions, connect, extract_filters
 
-from search_variant import DATABASE_URL, extract_filters
+
+MAX_POPULATION_CHARS = 128  # Largo máximo de population.name en el esquema.
+
+
+def build_privacy_notice(rows):
+    """Genera un aviso cuando hay frecuencias de poblaciones enmascaradas.
+
+    En el esquema GenomIA, ``population.is_masked`` indica que las frecuencias
+    provienen de genomas enmascarados o procesados para preservar la
+    privacidad. Esas filas se pueden mostrar, pero el asistente debe
+    advertirlo explícitamente al usuario.
+    """
+
+    masked = sorted({
+        row["population_code"] for row in rows if row.get("is_masked_population")
+    })
+
+    if not masked:
+        return None
+
+    return (
+        "Las frecuencias de las poblaciones "
+        f"{', '.join(masked)} provienen de genomas enmascarados o procesados "
+        "para preservar la privacidad. Son datos agregados: indícalo al "
+        "usuario y no intentes inferir información sobre individuos."
+    )
 
 
 def search_population_frequencies(question, population=None, k=20):
@@ -18,44 +42,11 @@ def search_population_frequencies(question, population=None, k=20):
     if not filters:
         return filters, []
 
-    conditions = []
-    parameters = []
+    conditions, parameters = build_variant_conditions(filters, "af.variant_id")
 
-    if "rs_id" in filters:
-        rs_number = filters["rs_id"][2:]
-        conditions.append(
-            """EXISTS (
-                SELECT 1 FROM external_identifier ei_filter
-                WHERE ei_filter.variant_id = af.variant_id
-                  AND lower(ei_filter.namespace) = 'dbsnp'
-                  AND lower(ei_filter.accession) IN (%s, %s)
-            )"""
-        )
-        parameters.extend([filters["rs_id"].lower(), rs_number])
-
-    if "gene" in filters:
-        conditions.append(
-            """EXISTS (
-                SELECT 1 FROM variant_annotation va_filter
-                WHERE va_filter.variant_id = af.variant_id
-                  AND upper(va_filter.gene_symbol) = %s
-            )"""
-        )
-        parameters.append(filters["gene"])
-
-    if "chromosome" in filters:
-        chromosome = filters["chromosome"]
-        aliases = ["M", "MT"] if chromosome in {"M", "MT"} else [chromosome]
-        conditions.append(
-            """EXISTS (
-                SELECT 1 FROM variant_placement vp_filter
-                WHERE vp_filter.variant_id = af.variant_id
-                  AND upper(regexp_replace(vp_filter.contig, '^chr', '', 'i')) = ANY(%s)
-            )"""
-        )
-        parameters.append(aliases)
-
-    population_value = population.strip() if population else ""
+    population_value = population.strip() if isinstance(population, str) else ""
+    if len(population_value) > MAX_POPULATION_CHARS:
+        raise ValueError("El nombre o código de población es demasiado largo.")
     if population_value:
         conditions.append("(upper(p.code) = upper(%s) OR lower(p.name) = lower(%s))")
         parameters.extend([population_value, population_value])
@@ -98,7 +89,7 @@ def search_population_frequencies(question, population=None, k=20):
     """
     parameters.append(max(1, min(int(k), 100)))
 
-    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+    with connect() as conn:
         with conn.cursor() as cur:
             cur.execute(sql, parameters)
             rows = cur.fetchall()

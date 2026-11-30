@@ -1,16 +1,17 @@
 import json
+import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 
-from population_frequency import search_population_frequencies
+from config import LLM_MODEL, OLLAMA_BASE_URL, OLLAMA_TIMEOUT
+from population_frequency import build_privacy_notice, search_population_frequencies
 from search_variant import search_structured
 from web_search import search_pubmed
 
 
-OLLAMA_BASE_URL = "http://localhost:11434"
-LLM_MODEL = "qwen3:8b"
+logger = logging.getLogger("genomia.rag")
 
 
 SYSTEM_PROMPT = """
@@ -37,9 +38,20 @@ Después de recibir el resultado de una herramienta, responde en español usando
 solamente la información recuperada. Si no hay resultados o no son suficientes,
 dilo claramente.
 
-Cuando uses buscar_en_internet, cita las fuentes utilizadas en el texto como
-[1], [2], etcétera, y termina con una sección "Referencias" que enumere solo
-las referencias entregadas por la herramienta, incluyendo sus enlaces PubMed.
+Si el resultado de una herramienta contiene "error", informa al usuario que no
+se pudo consultar esa fuente y no completes la respuesta con conocimiento propio.
+
+Si el resultado incluye "privacy_notice" con texto, tu respuesta debe incluir
+una línea que comience con "Aviso de privacidad:" y explique ese aviso.
+
+Citas y fuentes:
+- Con buscar_en_internet, cita las fuentes en el texto como [1], [2], etcétera,
+  y termina con una sección "Referencias" que enumere solo las referencias
+  entregadas por la herramienta, incluyendo sus enlaces PubMed.
+- Con buscar_estructuradamente o consultar_frecuencia_poblacional no uses [1]
+  ni sección "Referencias" y no escribas enlaces: estas herramientas no
+  entregan URLs. Termina con una línea "Fuente: base GenomIA" indicando
+  source_name, source_version y release_name cuando estén disponibles.
 
 Limitate a responder preguntas sola y exclusivamente sobre genomica, genetica u
 otras áreas relacionadas. Si se te pide otra cosa fuera de tu dominio, indica
@@ -96,7 +108,12 @@ def consultar_frecuencia_poblacional(
         k=limite,
     )
     return json.dumps(
-        {"filters": filters, "population": poblacion, "results": rows},
+        {
+            "filters": filters,
+            "population": poblacion,
+            "results": rows,
+            "privacy_notice": build_privacy_notice(rows),
+        },
         ensure_ascii=False,
         default=str,
     )
@@ -120,45 +137,96 @@ TOOLS = [
 ]
 TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}
 
-LLM = ChatOllama(model=LLM_MODEL, base_url=OLLAMA_BASE_URL, temperature=0, reasoning=False)
+LLM = ChatOllama(
+    model=LLM_MODEL,
+    base_url=OLLAMA_BASE_URL,
+    temperature=0,
+    reasoning=False,
+    client_kwargs={"timeout": OLLAMA_TIMEOUT},
+)
 LLM_WITH_TOOLS = LLM.bind_tools(TOOLS)
 
 
+def run_tool(tool_call):
+    """Ejecuta una herramienta y convierte cualquier fallo en un resultado.
+
+    Así el error llega al LLM como un ToolMessage (y este puede avisar al
+    usuario) en lugar de interrumpir la conversación. El detalle técnico se
+    registra en el log, pero no se entrega al modelo.
+    """
+
+    tool_name = tool_call["name"]
+    selected_tool = TOOLS_BY_NAME.get(tool_name)
+
+    if selected_tool is None:
+        return {"error": f"La herramienta '{tool_name}' no existe."}
+
+    try:
+        return json.loads(selected_tool.invoke(tool_call["args"]))
+    except Exception as error:
+        logger.exception("Falló la herramienta %s", tool_name)
+        return {
+            "error": (
+                f"No se pudo completar la consulta con {tool_name} "
+                f"({type(error).__name__})."
+            )
+        }
+
+
 def answer_question(query, messages=None):
-    """Procesa un turno y conserva el historial recibido de la conversación."""
+    """Procesa un turno y conserva el historial recibido de la conversación.
+
+    Si el LLM falla (por ejemplo, Ollama no responde), el historial se
+    restaura al estado previo al turno y la excepción se propaga. Así no
+    quedan mensajes incompletos que rompan los turnos siguientes.
+    """
 
     if messages is None:
         messages = [SystemMessage(content=SYSTEM_PROMPT)]
 
-    messages.append(HumanMessage(content=query))
+    history_length = len(messages)
 
-    assistant_message = LLM_WITH_TOOLS.invoke(messages)
-    messages.append(assistant_message)
-    tool_calls = assistant_message.tool_calls
+    try:
+        messages.append(HumanMessage(content=query))
 
-    if not tool_calls:
-        return None, None, assistant_message.content
+        assistant_message = LLM_WITH_TOOLS.invoke(messages)
+        messages.append(assistant_message)
+        tool_calls = assistant_message.tool_calls
 
-    # El prompt solicita una sola herramienta. Rechazamos más de una para no
-    # mezclar resultados de estrategias distintas de forma silenciosa.
-    if len(tool_calls) != 1:
-        raise RuntimeError("El modelo solicitó más de una herramienta de búsqueda.")
+        if not tool_calls:
+            return None, None, assistant_message.content
 
-    tool_call = tool_calls[0]
-    tool_name = tool_call["name"]
-    tool_result = TOOLS_BY_NAME[tool_name].invoke(tool_call["args"])
-    tool_message = ToolMessage(
-        content=tool_result,
-        tool_call_id=tool_call["id"],
-        name=tool_name,
-    )
-    messages.append(tool_message)
-    result = json.loads(tool_message.content)
+        # El prompt solicita una sola herramienta por turno. Si el modelo pide
+        # más, ejecutamos solo la primera, pero respondemos a todas las
+        # llamadas para que el historial siga siendo válido.
+        tool_call = tool_calls[0]
+        tool_name = tool_call["name"]
+        result = run_tool(tool_call)
 
-    final_message = LLM.invoke(messages)
-    messages.append(final_message)
+        messages.append(ToolMessage(
+            content=json.dumps(result, ensure_ascii=False, default=str),
+            tool_call_id=tool_call["id"],
+            name=tool_name,
+        ))
 
-    return tool_name, result, final_message.content
+        for skipped_call in tool_calls[1:]:
+            logger.warning("Se omitió la herramienta %s", skipped_call["name"])
+            messages.append(ToolMessage(
+                content=json.dumps(
+                    {"error": "No ejecutada: solo se permite una herramienta por turno."},
+                    ensure_ascii=False,
+                ),
+                tool_call_id=skipped_call["id"],
+                name=skipped_call["name"],
+            ))
+
+        final_message = LLM.invoke(messages)
+        messages.append(final_message)
+
+        return tool_name, result, final_message.content
+    except Exception:
+        del messages[history_length:]
+        raise
 
 
 def main():
@@ -167,7 +235,11 @@ def main():
     print("Hola 😊 soy Genomin, el asistente inteligente de GenomIA. Puedes hacerme preguntas sobre genomica y yo las responderé. Escribe 'salir' para terminar.")
 
     while True:
-        query = input("\nTú: ").strip()
+        try:
+            query = input("\nTú: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nHasta luego.")
+            break
 
         if query.lower() in {"salir", "exit", "quit"}:
             print("Hasta luego.")
@@ -176,7 +248,16 @@ def main():
         if not query:
             continue
 
-        tool_name, results, answer = answer_question(query, messages)
+        try:
+            tool_name, results, answer = answer_question(query, messages)
+        except Exception as error:
+            logger.exception("No se pudo procesar la consulta")
+            print(
+                "\nNo pude procesar tu consulta "
+                f"({type(error).__name__}). Revisa que Ollama esté activo "
+                f"en {OLLAMA_BASE_URL} e inténtalo de nuevo."
+            )
+            continue
 
         if tool_name:
             print(f"\nHerramienta elegida: {tool_name}")
@@ -190,4 +271,8 @@ def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     main()
