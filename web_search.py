@@ -113,10 +113,11 @@ def parse_articles(xml_content, requested_ids):
             "url": f"{PUBMED_URL}/{pmid}/",
         }
 
+        parts = [", ".join(authors), title, journal, publication_date, f"PMID: {pmid}"]
         source["reference"] = (
-            f"{', '.join(authors)}. {title}. {journal}. "
-            f"{publication_date}. PMID: {pmid}. {source['url']}"
-        ).strip()
+            ". ".join(part.rstrip(". ") for part in parts if part)
+            + f". {source['url']}"
+        )
         sources_by_pmid[pmid] = source
 
     return [sources_by_pmid[pmid] for pmid in requested_ids if pmid in sources_by_pmid]

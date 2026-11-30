@@ -30,6 +30,27 @@ def build_privacy_notice(rows):
     )
 
 
+def available_populations(filters):
+    """Códigos de población con frecuencias para las variantes filtradas."""
+
+    conditions, parameters = build_variant_conditions(filters, "af.variant_id")
+    if not conditions:
+        return []
+
+    sql = f"""
+        SELECT DISTINCT p.code
+        FROM allele_frequency af
+        JOIN population p ON p.population_id = af.population_id
+        WHERE {' AND '.join(conditions)}
+        ORDER BY p.code
+    """
+
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, parameters)
+            return [row["code"] for row in cur.fetchall()]
+
+
 def search_population_frequencies(question, population=None, k=20):
     """Busca frecuencias alélicas por variante y población.
 

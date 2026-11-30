@@ -12,6 +12,21 @@ usando herramientas de recuperación:
 La búsqueda semántica (`embedding.py`, base `rag_demo`) está desconectada por
 ahora.
 
+## Flujo de una pregunta
+
+1. El LLM decide qué herramientas usar (hasta `GENOMIA_MAX_TOOL_CALLS`, en
+   hasta `GENOMIA_MAX_TOOL_ROUNDS` rondas). Las llamadas repetidas no se
+   ejecutan dos veces.
+2. `evidence.py` convierte cada resultado en una evidencia numerada `[n]`
+   (texto con campos etiquetados, cita y clave para deduplicar) y limita el
+   texto que llega al LLM.
+3. El LLM responde citando `[n]`. `finalize_answer` elimina citas inválidas o
+   a evidencias de otras preguntas y agrega la sección "Referencias" desde el
+   código: el modelo no escribe referencias.
+4. `turn_log.py` guarda el turno completo en `logs/turns.jsonl` (consulta,
+   herramientas, evidencias, respuesta, citas, tiempos) para la evaluación
+   con ASTRID. `turn_log.read_turns()` lo lee.
+
 ## Configuración
 
 Toda la configuración está en `config.py` y se lee de variables de entorno

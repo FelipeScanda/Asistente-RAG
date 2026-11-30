@@ -40,3 +40,22 @@ EXTRACTION_MODEL = os.getenv("GENOMIA_EXTRACTION_MODEL", LLM_MODEL)
 #   "dbname=genomia host=/ruta/al/socket port=5433" (clúster)
 DATABASE_URL = os.getenv("GENOMIA_DATABASE_URL", "dbname=genomia host=/tmp")
 DB_CONNECT_TIMEOUT = int(_get_float("GENOMIA_DB_CONNECT_TIMEOUT", 10))
+
+
+def _get_int(name, default):
+    """Lee una variable entera positiva."""
+
+    return int(_get_float(name, default))
+
+
+# Agente: límites por pregunta del usuario.
+MAX_TOOL_CALLS = _get_int("GENOMIA_MAX_TOOL_CALLS", 3)
+MAX_TOOL_ROUNDS = _get_int("GENOMIA_MAX_TOOL_ROUNDS", 2)
+
+# Control de contexto: caracteres por evidencia y total de evidencias nuevas
+# que se entregan al LLM en una misma pregunta.
+MAX_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_EVIDENCE_CHARS", 1200)
+MAX_TURN_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_TURN_EVIDENCE_CHARS", 8000)
+
+# Registro de turnos para evaluación (ASTRID). Vacío desactiva el registro.
+TURN_LOG_PATH = os.getenv("GENOMIA_TURN_LOG_PATH", "logs/turns.jsonl")

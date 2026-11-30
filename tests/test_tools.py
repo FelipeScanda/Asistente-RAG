@@ -7,18 +7,28 @@ Las pruebas unitarias no necesitan servicios. Las de integración se omiten
 automáticamente si Ollama o la base GenomIA no están disponibles.
 """
 
-import json
+import os
+import tempfile
 import unittest
+from decimal import Decimal
 from unittest import mock
 
 import psycopg
 import requests
-from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 import rag
 from config import DATABASE_URL, OLLAMA_BASE_URL
+from evidence import (
+    EvidenceRegistry,
+    finalize_answer,
+    frequency_evidence,
+    pubmed_evidence,
+    variant_evidence,
+)
 from population_frequency import build_privacy_notice, search_population_frequencies
 from search_variant import build_variant_conditions, search_structured, validate_question
+from turn_log import append_turn, read_turns
 
 
 def ollama_available():
@@ -102,6 +112,130 @@ class PrivacyNoticeTests(unittest.TestCase):
         self.assertNotIn("TST_NORTH", notice)
 
 
+class EvidenceTests(unittest.TestCase):
+
+    FREQUENCY_ROW = {
+        "frequency_id": "f1", "variant_id": "v1", "canonical_name": "TESTVAR_ALPHA",
+        "dbsnp_identifiers": ["rs900000001"], "population_code": "TST_MASKED",
+        "population_name": "Synthetic Masked Cohort", "geographic_region": "Test Region",
+        "is_masked_population": True, "source_name": "SyntheticGenomIA",
+        "source_version": "1.0", "allele": "G", "allele_count": 7,
+        "allele_number": 80, "allele_frequency": Decimal("0.0875"),
+        "homozygote_count": 0, "heterozygote_count": 7, "sample_count": 40,
+        "release_name": "synthetic-test-catalog", "release_version": "1.0",
+    }
+
+    def test_frequency_labels_alleles_and_individuals(self):
+        evidence = frequency_evidence(self.FREQUENCY_ROW)
+
+        self.assertIn("alelos totales analizados (allele_number): 80", evidence["content"])
+        self.assertIn("individuos analizados (sample_count): 40", evidence["content"])
+        self.assertIn("8.75 %", evidence["content"])
+        self.assertIn("enmascarada", evidence["content"])
+        self.assertIsNone(evidence["url"])
+
+    def test_variant_evidence_handles_missing_values(self):
+        evidence = variant_evidence({
+            "variant_id": "v2", "canonical_name": None, "variant_type": "SNV",
+            "status": None, "dbsnp_identifiers": [], "placements": [], "annotations": [],
+        })
+        self.assertIn("v2", evidence["content"])
+        self.assertIn("no informado", evidence["content"])
+
+    def test_pubmed_evidence_keeps_reference(self):
+        evidence = pubmed_evidence({
+            "id": "123", "title": "T", "journal": "J", "publication_date": "2020",
+            "abstract": "A", "url": "https://pubmed.ncbi.nlm.nih.gov/123/",
+            "reference": "Autor A. T. J. 2020. PMID: 123. https://pubmed.ncbi.nlm.nih.gov/123/",
+        })
+        self.assertEqual(evidence["key"], "pubmed:123")
+        self.assertIn("PMID: 123", evidence["citation"])
+
+
+def make_evidence(key, content="contenido", citation=None):
+    return {
+        "key": key, "source_type": "pubmed", "content": content,
+        "citation": citation or f"Cita {key}", "url": None, "data": {},
+    }
+
+
+class RegistryTests(unittest.TestCase):
+
+    def test_duplicates_keep_their_number(self):
+        registry = EvidenceRegistry(100, 1000)
+        first, _ = registry.add_all([make_evidence("a"), make_evidence("b")])
+        again, _ = registry.add_all([make_evidence("b"), make_evidence("c")])
+
+        self.assertEqual([item["id"] for item in first], [1, 2])
+        self.assertEqual([item["id"] for item in again], [2, 3])
+
+    def test_turn_budget_and_truncation(self):
+        registry = EvidenceRegistry(max_evidence_chars=10, max_turn_chars=15)
+        delivered, omitted = registry.add_all([
+            make_evidence("a", "x" * 50), make_evidence("b", "y" * 50),
+        ])
+
+        self.assertEqual(len(delivered), 1)
+        self.assertEqual(omitted, 1)
+        self.assertEqual(delivered[0]["content"], "x" * 10 + "…")
+
+    def test_rollback_discards_turn_evidence(self):
+        registry = EvidenceRegistry(100, 1000)
+        registry.add_all([make_evidence("a")])
+        checkpoint = registry.checkpoint()
+        registry.add_all([make_evidence("b")])
+        registry.rollback(checkpoint)
+
+        self.assertIsNone(registry.get(2))
+        delivered, _ = registry.add_all([make_evidence("b")])
+        self.assertEqual(delivered[0]["id"], 2)
+
+
+class FinalizeAnswerTests(unittest.TestCase):
+
+    def setUp(self):
+        self.registry = EvidenceRegistry(100, 1000)
+        self.registry.add_all([make_evidence("a"), make_evidence("b")])
+
+    def test_invalid_citations_are_removed_and_references_added(self):
+        text = "Dato uno [1]. Dato inventado [7]. Ambos [1, 2, 9]."
+        answer, cited, invalid = finalize_answer(text, self.registry)
+
+        self.assertEqual(cited, [1, 2])
+        self.assertEqual(invalid, [7, 9])
+        self.assertIn("Dato inventado.", answer)
+        self.assertIn("Ambos [1, 2].", answer)
+        self.assertTrue(answer.endswith("Referencias:\n[1] Cita a\n[2] Cita b"))
+
+    def test_model_reference_section_is_replaced(self):
+        text = "Dato [2].\n\n### Referencias\n1. https://inventada.example"
+        answer, cited, _ = finalize_answer(text, self.registry)
+
+        self.assertNotIn("inventada", answer)
+        self.assertEqual(cited, [2])
+
+    def test_answer_without_citations_has_no_references(self):
+        answer, cited, invalid = finalize_answer("¡Hola!", self.registry)
+        self.assertEqual((answer, cited, invalid), ("¡Hola!", [], []))
+
+
+class TurnLogTests(unittest.TestCase):
+
+    def test_append_and_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "sub", "turns.jsonl")
+            append_turn({"query": "¿rs328?", "value": Decimal("0.5")}, path)
+            append_turn({"query": "otra"}, path)
+
+            turns = read_turns(path)
+
+        self.assertEqual([turn["query"] for turn in turns], ["¿rs328?", "otra"])
+        self.assertEqual(turns[0]["value"], "0.5")
+
+    def test_empty_path_disables_log(self):
+        append_turn({"query": "x"}, "")  # No debe fallar ni crear archivos.
+
+
 class RunToolTests(unittest.TestCase):
 
     def test_unknown_tool_returns_error(self):
@@ -121,63 +255,170 @@ class RunToolTests(unittest.TestCase):
         self.assertNotIn("/secret/path", result["error"])
 
     def test_population_tool_includes_privacy_notice(self):
-        rows = [{"population_code": "TST_MASKED", "is_masked_population": True}]
         with mock.patch(
             "rag.search_population_frequencies",
-            return_value=({"rs_id": "rs1"}, rows),
+            return_value=({"rs_id": "rs900000001"}, [EvidenceTests.FREQUENCY_ROW]),
         ):
             result = rag.run_tool(tool_call(
                 "consultar_frecuencia_poblacional",
-                {"consulta": "frecuencia de rs1"},
+                {"consulta": "frecuencia de rs900000001"},
             ))
 
-        self.assertIn("TST_MASKED", result["privacy_notice"])
+        self.assertIn("TST_MASKED", result["notices"][0])
+        self.assertEqual(result["evidence"][0]["source_type"], "genomia_frequency")
+
+    def test_pubmed_error_is_reported(self):
+        with mock.patch("rag.search_pubmed", return_value={"sources": [], "error": "timeout"}), \
+                self.assertLogs("genomia.rag", level="ERROR"):
+            result = rag.run_tool(tool_call("buscar_en_internet", {"consulta": "LPL"}))
+
+        self.assertEqual(result["error"], "No se pudo consultar PubMed.")
+
+
+PUBMED_RESULT = {"sources": [{
+    "id": "111", "title": "LPL article", "journal": "J", "publication_date": "2020",
+    "abstract": "LPL hydrolyzes triglycerides.", "url": "https://pubmed.ncbi.nlm.nih.gov/111/",
+    "reference": "Autor A. LPL article. J. 2020. PMID: 111. https://pubmed.ncbi.nlm.nih.gov/111/",
+}]}
 
 
 class AnswerQuestionTests(unittest.TestCase):
 
     def setUp(self):
-        self.history = [SystemMessage(content="prompt")]
+        self.session = rag.Session()
+        self.log_dir = tempfile.TemporaryDirectory()
+        self.log_path = os.path.join(self.log_dir.name, "turns.jsonl")
+        patcher = mock.patch.object(rag, "TURN_LOG_PATH", self.log_path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.log_dir.cleanup)
 
-    def test_llm_failure_restores_history(self):
+    def run_turn(self, with_tools, plain=(), **patches):
+        with mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(*with_tools)), \
+                mock.patch.object(rag, "LLM", FakeLLM(*plain)), \
+                mock.patch("rag.search_pubmed", return_value=PUBMED_RESULT), \
+                mock.patch("rag.search_structured", return_value=({}, [])) as structured:
+            record = rag.answer_question("¿Qué hace LPL?", self.session)
+        return record, structured
+
+    def test_llm_failure_restores_history_and_logs_error(self):
         with mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(ConnectionError("down"))):
             with self.assertRaises(ConnectionError):
-                rag.answer_question("hola", self.history)
+                rag.answer_question("hola", self.session)
 
-        self.assertEqual(len(self.history), 1)
+        self.assertEqual(len(self.session.messages), 1)
+        self.assertEqual(read_turns(self.log_path)[0]["status"], "error")
 
-    def test_failure_after_tool_call_restores_history(self):
+    def test_failure_after_tool_call_restores_history_and_evidence(self):
         first = AIMessage(content="", tool_calls=[
             tool_call("buscar_en_internet", {"consulta": "LPL"}),
         ])
-        with mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(first)), \
-                mock.patch.object(rag, "LLM", FakeLLM(TimeoutError("lento"))), \
-                mock.patch("rag.search_pubmed", return_value={"sources": []}):
-            with self.assertRaises(TimeoutError):
-                rag.answer_question("¿Qué hace LPL?", self.history)
+        with self.assertRaises(TimeoutError):
+            self.run_turn([first, TimeoutError("lento")])
 
-        self.assertEqual(len(self.history), 1)
+        self.assertEqual(len(self.session.messages), 1)
+        self.assertIsNone(self.session.evidence.get(1))
 
-    def test_extra_tool_calls_are_answered_but_not_executed(self):
+    def test_full_turn_with_citations_and_log(self):
         first = AIMessage(content="", tool_calls=[
-            tool_call("buscar_en_internet", {"consulta": "LPL"}, "call_1"),
-            tool_call("buscar_estructuradamente", {"consulta": "LPL"}, "call_2"),
+            tool_call("buscar_en_internet", {"consulta": "LPL"}),
         ])
-        with mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(first)), \
-                mock.patch.object(rag, "LLM", FakeLLM(AIMessage(content="respuesta"))), \
-                mock.patch("rag.search_pubmed", return_value={"sources": []}), \
-                mock.patch("rag.search_structured") as structured, \
+        final = AIMessage(content="LPL hidroliza triglicéridos [1] y algo más [5].")
+        with self.assertLogs("genomia.rag", level="WARNING"):
+            record, _ = self.run_turn([first, final])
+
+        self.assertEqual(record["cited_ids"], [1])
+        self.assertEqual(record["invalid_citations"], [5])
+        self.assertIn("[1] Autor A. LPL article", record["answer"])
+        tool_message = self.session.messages[-2]
+        self.assertIn("[1] Artículo: LPL article", tool_message.content)
+
+        logged = read_turns(self.log_path)[0]
+        self.assertEqual(logged["query"], "¿Qué hace LPL?")
+        self.assertEqual(logged["evidence"][0]["key"], "pubmed:111")
+        self.assertEqual(logged["tool_calls"][0]["evidence_ids"], [1])
+        self.assertEqual(self.session.turn_index, 1)
+
+    def test_tool_call_limit_and_duplicates(self):
+        calls = [
+            tool_call("buscar_en_internet", {"consulta": "LPL"}, "c1"),
+            tool_call("buscar_en_internet", {"consulta": "LPL"}, "c2"),
+            tool_call("buscar_estructuradamente", {"consulta": "LPL"}, "c3"),
+            tool_call("buscar_estructuradamente", {"consulta": "gen LPL"}, "c4"),
+            tool_call("buscar_en_internet", {"consulta": "LPL rs328"}, "c5"),
+        ]
+        with mock.patch.object(rag, "MAX_TOOL_CALLS", 3), \
                 self.assertLogs("genomia.rag", level="WARNING"):
-            tool_name, result, answer = rag.answer_question("LPL", self.history)
+            record, structured = self.run_turn(
+                [AIMessage(content="", tool_calls=calls)],
+                plain=[AIMessage(content="respuesta")],
+            )
 
-        structured.assert_not_called()
-        self.assertEqual(tool_name, "buscar_en_internet")
-        self.assertEqual(answer, "respuesta")
+        statuses = [call["status"] for call in record["tool_calls"]]
+        self.assertEqual(statuses, ["ok", "duplicate", "ok", "ok", "skipped"])
+        self.assertEqual(structured.call_count, 2)
+        tool_ids = {m.tool_call_id for m in self.session.messages if isinstance(m, ToolMessage)}
+        self.assertEqual(tool_ids, {"c1", "c2", "c3", "c4", "c5"})
+        self.assertEqual(record["answer"], "respuesta")
 
-        tool_messages = [m for m in self.history if isinstance(m, ToolMessage)]
-        self.assertEqual({m.tool_call_id for m in tool_messages}, {"call_1", "call_2"})
-        skipped = json.loads(tool_messages[1].content)
-        self.assertIn("error", skipped)
+    def test_evidence_numbers_persist_across_turns(self):
+        first = AIMessage(content="", tool_calls=[
+            tool_call("buscar_en_internet", {"consulta": "LPL"}),
+        ])
+        self.run_turn([first, AIMessage(content="Dato [1].")])
+        second = AIMessage(content="", tool_calls=[
+            tool_call("buscar_en_internet", {"consulta": "LPL function"}),
+        ])
+        record, _ = self.run_turn([second, AIMessage(content="Otra vez [1].")])
+
+        self.assertEqual(record["tool_calls"][0]["evidence_ids"], [1])
+        self.assertEqual(record["cited_ids"], [1])
+
+
+class CitationScopeTests(unittest.TestCase):
+
+    def test_citations_outside_allowed_ids_are_invalid(self):
+        registry = EvidenceRegistry(100, 1000)
+        registry.add_all([make_evidence("a"), make_evidence("b")])
+
+        answer, cited, invalid = finalize_answer("Viejo [1]. Nuevo [2].", registry, {2})
+
+        self.assertEqual((cited, invalid), ([2], [1]))
+        self.assertNotIn("[1]", answer)
+
+    def test_turn_without_new_evidence_rejects_old_citations(self):
+        session = rag.Session()
+        session.evidence.add_all([make_evidence("viejo")])
+        calls = [tool_call("buscar_estructuradamente", {"consulta": "LPL"})]
+
+        with mock.patch.object(rag, "TURN_LOG_PATH", ""), \
+                mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(
+                    AIMessage(content="", tool_calls=calls),
+                    AIMessage(content="Afirmación sin respaldo [1]."),
+                )), \
+                mock.patch("rag.search_structured", return_value=({"gene": "LPL"}, [])), \
+                self.assertLogs("genomia.rag", level="WARNING"):
+            record = rag.answer_question("LPL", session)
+
+        self.assertEqual(record["invalid_citations"], [1])
+        self.assertNotIn("Referencias", record["answer"])
+
+
+class PopulationNoteTests(unittest.TestCase):
+
+    def test_missing_population_lists_available_ones(self):
+        with mock.patch("rag.search_population_frequencies",
+                        return_value=({"rs_id": "rs1"}, [])), \
+                mock.patch("rag.available_populations",
+                           return_value=["TST_NORTH", "TST_SOUTH"]):
+            result = rag.run_tool(tool_call(
+                "consultar_frecuencia_poblacional",
+                {"consulta": "rs1", "poblacion": "CHL"},
+            ))
+
+        self.assertIn("TST_NORTH, TST_SOUTH", result["notes"][0])
+        rendered = rag.render_tool_result("x", result, [], 0)
+        self.assertIn("Nota: La población CHL", rendered)
 
 
 @unittest.skipUnless(SERVICES_READY, "Requiere Ollama y la base GenomIA con datos sintéticos")
@@ -197,6 +438,14 @@ class IntegrationTests(unittest.TestCase):
 
         self.assertEqual([row["population_code"] for row in rows], ["TST_MASKED"])
         self.assertIn("TST_MASKED", build_privacy_notice(rows))
+
+    def test_available_populations_for_synthetic_variant(self):
+        from population_frequency import available_populations
+
+        self.assertEqual(
+            available_populations({"rs_id": "rs900000001"}),
+            ["TST_MASKED", "TST_NORTH", "TST_SOUTH"],
+        )
 
 
 if __name__ == "__main__":

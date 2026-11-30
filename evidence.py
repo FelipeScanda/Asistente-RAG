@@ -1,0 +1,283 @@
+"""Normalización de resultados en evidencias citables.
+
+Cada herramienta devuelve datos con formatos distintos (filas SQL, artículos
+de PubMed). Este módulo los convierte en un formato común:
+
+    {
+        "key": "pubmed:12345",        # identidad para deduplicar
+        "source_type": "pubmed",      # genomia_variant | genomia_frequency | pubmed
+        "content": "...",             # texto con campos etiquetados para el LLM
+        "citation": "...",            # referencia que se muestra al usuario
+        "url": "..." | None,
+        "data": {...},                # datos originales (solo para el registro)
+    }
+
+``EvidenceRegistry`` asigna a cada evidencia un número estable durante la
+sesión, evita duplicados y limita cuánto texto nuevo llega al LLM.
+``finalize_answer`` valida las citas [n] de la respuesta y agrega las
+referencias desde el código, para que el modelo no pueda inventarlas.
+"""
+
+import re
+
+
+NOT_REPORTED = "no informado"
+
+
+def _value(value):
+    """Representa valores vacíos de forma explícita para el LLM."""
+
+    if value is None or value == "":
+        return NOT_REPORTED
+    return str(value)
+
+
+def _truncate(text, max_chars):
+    if len(text) <= max_chars:
+        return text
+    return f"{text[:max_chars].rstrip()}…"
+
+
+def _dbsnp_ids(identifiers):
+    """Acepta tanto objetos {accession: ...} como textos simples."""
+
+    ids = []
+    for identifier in identifiers or []:
+        accession = identifier.get("accession") if isinstance(identifier, dict) else identifier
+        if accession and accession not in ids:
+            ids.append(str(accession))
+    return ids
+
+
+def _frequency_text(frequency):
+    if frequency is None:
+        return NOT_REPORTED
+    number = float(frequency)
+    return f"{number:.4f} ({number * 100:.2f} %)"
+
+
+def variant_evidence(row):
+    """Convierte una fila de ``search_structured`` en evidencia."""
+
+    name = row.get("canonical_name") or str(row["variant_id"])
+    rs_ids = _dbsnp_ids(row.get("dbsnp_identifiers"))
+    label = f"{name} ({', '.join(rs_ids)})" if rs_ids else name
+
+    lines = [
+        f"Variante {label}. Tipo: {_value(row.get('variant_type'))}. "
+        f"Estado: {_value(row.get('status'))}."
+    ]
+
+    for placement in row.get("placements") or []:
+        canonical = " (ubicación canónica)" if placement.get("is_canonical") else ""
+        lines.append(
+            f"Ubicación{canonical}: ensamblaje {_value(placement.get('assembly'))}, "
+            f"cromosoma {_value(placement.get('contig'))}, "
+            f"posición {_value(placement.get('start_pos'))}-{_value(placement.get('end_pos'))}, "
+            f"alelo de referencia {_value(placement.get('reference_allele'))}, "
+            f"alelo alternativo {_value(placement.get('alternate_allele'))}."
+        )
+
+    sources = []
+    for annotation in row.get("annotations") or []:
+        source = f"{_value(annotation.get('source_name'))} {_value(annotation.get('source_version'))}"
+        sources.append(source)
+        lines.append(
+            f"Anotación ({source}): gen {_value(annotation.get('gene_symbol'))}, "
+            f"consecuencia {_value(annotation.get('consequence'))}, "
+            f"significancia clínica {_value(annotation.get('clinical_significance'))}, "
+            f"nivel de evidencia {_value(annotation.get('evidence_level'))}."
+        )
+
+    citation = f"Base GenomIA: variante {label}"
+    if sources:
+        citation += f"; anotaciones de {', '.join(dict.fromkeys(sources))}"
+
+    return {
+        "key": f"genomia:variant:{row['variant_id']}",
+        "source_type": "genomia_variant",
+        "content": " ".join(lines),
+        "citation": f"{citation}.",
+        "url": None,
+        "data": row,
+    }
+
+
+def frequency_evidence(row):
+    """Convierte una fila de ``search_population_frequencies`` en evidencia.
+
+    Las etiquetas distinguen alelos de individuos, porque el modelo tendía a
+    confundir ``allele_number`` (alelos totales) con el número de muestras.
+    """
+
+    name = row.get("canonical_name") or str(row["variant_id"])
+    rs_ids = _dbsnp_ids(row.get("dbsnp_identifiers"))
+    label = f"{name} ({', '.join(rs_ids)})" if rs_ids else name
+
+    population = (
+        f"{row['population_code']} ({_value(row.get('population_name'))}, "
+        f"región {_value(row.get('geographic_region'))})"
+    )
+    if row.get("is_masked_population"):
+        population += ", población enmascarada"
+
+    source = f"{_value(row.get('source_name'))} {_value(row.get('source_version'))}"
+    release = (
+        f"{row['release_name']} {_value(row.get('release_version'))}"
+        if row.get("release_name") else NOT_REPORTED
+    )
+
+    content = (
+        f"Frecuencia alélica de la variante {label} en la población {population}. "
+        f"Alelo {_value(row.get('allele'))}: frecuencia {_frequency_text(row.get('allele_frequency'))}; "
+        f"copias del alelo observadas (allele_count): {_value(row.get('allele_count'))}; "
+        f"alelos totales analizados (allele_number): {_value(row.get('allele_number'))}; "
+        f"individuos analizados (sample_count): {_value(row.get('sample_count'))}; "
+        f"homocigotos: {_value(row.get('homozygote_count'))}; "
+        f"heterocigotos: {_value(row.get('heterozygote_count'))}. "
+        f"Fuente: {source}. Release: {release}."
+    )
+
+    return {
+        "key": f"genomia:frequency:{row['frequency_id']}",
+        "source_type": "genomia_frequency",
+        "content": content,
+        "citation": (
+            f"Base GenomIA: frecuencia de {label} en {row['population_code']}; "
+            f"fuente {source}; release {release}."
+        ),
+        "url": None,
+        "data": row,
+    }
+
+
+def pubmed_evidence(source):
+    """Convierte un artículo de ``search_pubmed`` en evidencia."""
+
+    content = (
+        f"Artículo: {_value(source.get('title'))}. "
+        f"Revista: {_value(source.get('journal'))}. "
+        f"Fecha: {_value(source.get('publication_date'))}. "
+        f"Resumen: {source.get('abstract') or 'sin resumen disponible'}"
+    )
+
+    return {
+        "key": f"pubmed:{source['id']}",
+        "source_type": "pubmed",
+        "content": content,
+        "citation": source.get("reference") or f"PMID: {source['id']}",
+        "url": source.get("url"),
+        "data": source,
+    }
+
+
+class EvidenceRegistry:
+    """Numera, deduplica y limita las evidencias de una conversación."""
+
+    def __init__(self, max_evidence_chars, max_turn_chars):
+        self.max_evidence_chars = max_evidence_chars
+        self.max_turn_chars = max_turn_chars
+        self.items = []          # evidencias en orden; id = posición + 1
+        self.ids_by_key = {}
+        self.turn_chars = 0
+
+    def start_turn(self):
+        self.turn_chars = 0
+
+    def checkpoint(self):
+        return len(self.items)
+
+    def rollback(self, checkpoint):
+        """Descarta evidencias de un turno fallido."""
+
+        for item in self.items[checkpoint:]:
+            del self.ids_by_key[item["key"]]
+        del self.items[checkpoint:]
+
+    def get(self, evidence_id):
+        if 1 <= evidence_id <= len(self.items):
+            return self.items[evidence_id - 1]
+        return None
+
+    def add_all(self, evidences):
+        """Registra evidencias y devuelve (entregadas, omitidas_por_límite).
+
+        Una evidencia repetida conserva su número original y no consume
+        presupuesto, aunque se vuelve a mostrar para que el LLM la tenga a mano.
+        """
+
+        delivered = []
+        omitted = 0
+
+        for evidence in evidences:
+            existing_id = self.ids_by_key.get(evidence["key"])
+            if existing_id is not None:
+                delivered.append(self.items[existing_id - 1])
+                continue
+
+            content = _truncate(evidence["content"], self.max_evidence_chars)
+            if self.turn_chars + len(content) > self.max_turn_chars:
+                omitted += 1
+                continue
+
+            self.turn_chars += len(content)
+            item = {**evidence, "content": content, "id": len(self.items) + 1}
+            self.items.append(item)
+            self.ids_by_key[item["key"]] = item["id"]
+            delivered.append(item)
+
+        return delivered, omitted
+
+
+CITATION_PATTERN = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\](?!\()")
+REFERENCES_HEADING = re.compile(
+    r"^\s*(?:#+\s*)?\**\s*(?:Referencias|Fuentes?|Bibliograf[ií]a)\s*:?\s*\**\s*:?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def finalize_answer(text, registry, allowed_ids=None):
+    """Valida las citas [n] y agrega las referencias desde el registro.
+
+    - Elimina cualquier sección de referencias escrita por el modelo.
+    - Quita las citas a números que no existen en el registro o que no están
+      en ``allowed_ids`` (si se entrega).
+    - Agrega una sección "Referencias" solo con las evidencias citadas.
+
+    Devuelve (respuesta_final, ids_citados, ids_inválidos).
+    """
+
+    heading = REFERENCES_HEADING.search(text)
+    if heading:
+        text = text[:heading.start()].rstrip()
+
+    cited = []
+    invalid = []
+
+    def replace(match):
+        valid = []
+        for number in (int(part) for part in match.group(1).split(",")):
+            if registry.get(number) is None or (
+                allowed_ids is not None and number not in allowed_ids
+            ):
+                invalid.append(number)
+            elif number not in valid:
+                valid.append(number)
+                if number not in cited:
+                    cited.append(number)
+        return f"[{', '.join(map(str, valid))}]" if valid else ""
+
+    text = CITATION_PATTERN.sub(replace, text)
+    text = re.sub(r"[ \t]+([.,;:])", r"\1", text).strip()
+
+    if cited:
+        references = []
+        for number in sorted(cited):
+            item = registry.get(number)
+            reference = f"[{number}] {item['citation']}"
+            if item.get("url") and item["url"] not in reference:
+                reference += f" {item['url']}"
+            references.append(reference)
+        text += "\n\nReferencias:\n" + "\n".join(references)
+
+    return text, sorted(cited), invalid
