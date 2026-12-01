@@ -23,8 +23,8 @@ LangExtract extrae rsID, gen y cromosoma de la pregunta; los filtros
 explícitos que entrega el LLM tienen prioridad. El chat y LangExtract usan el
 mismo `OLLAMA_NUM_CTX` para que Ollama no recargue el modelo en cada llamada.
 
-La búsqueda semántica (`embedding.py`, base `rag_demo`) está desconectada por
-ahora.
+La búsqueda semántica (`semantic_search.py`, base antigua `rag_demo`) está
+desconectada por ahora; se retomará más adelante.
 
 ## Flujo de una pregunta
 
@@ -54,7 +54,11 @@ set -a; source .env; set +a
 Para el esquema y los datos de prueba de GenomIA, ver el repositorio
 `genomia-db-main` (`desing/GenomIA v01.5.sql` y `seeds/test_genetic_data.sql`).
 
-## Datos de prueba
+## Datos de prueba (solo desarrollo local)
+
+> **No cargar en el clúster.** Estos datos existen solo para probar el
+> asistente en local. En el clúster se usará la base GenomIA con los datos
+> oficiales.
 
 `scripts/build_test_data.py` carga en GenomIA un conjunto de prueba híbrido:
 
@@ -68,7 +72,9 @@ Para el esquema y los datos de prueba de GenomIA, ver el repositorio
   chilenas (`rs199474657`, `rs80357906`, `rs3918290`, `rs75527207`) o sin
   alguna región (`rs1815739`, `rs671`, `rs4680`), y un rsID fusionado
   (`rs80357713` → `rs80357783`).
-- Opcional `--chr22`: 10.000 variantes de `data/documents.jsonl` para volumen.
+- Opcional `--chr22`: 10.000 variantes de `data/documents.jsonl` para volumen
+  (archivo local no versionado; lo generaba `extract_dbsnp.py`, recuperable con
+  `git show 9d2f9e5:extract_dbsnp.py`).
 
 ```bash
 python -m scripts.build_test_data fetch          # solo si cambia la lista; requiere internet

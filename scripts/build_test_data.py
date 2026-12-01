@@ -10,8 +10,10 @@ Paso ``fetch``
     Descarga desde la API Variation de NCBI un conjunto curado de variantes
     reales (dbSNP), guarda el JSON crudo en ``data/dbsnp/`` (no versionado) y
     escribe un resumen compacto en ``seeds/curated_variants.json``
-    (versionado). Así el paso ``load`` funciona sin internet, por ejemplo en
-    el clúster.
+    (versionado). Así el paso ``load`` funciona sin internet.
+
+IMPORTANTE: son datos de prueba para desarrollo local. No deben cargarse en la
+base del clúster, que tendrá los datos oficiales de GenomIA.
 
 Paso ``load``
     Inserta en la base GenomIA:
@@ -883,7 +885,10 @@ def command_load(args):
         batches = [build_rows(records, release_id, populations)]
         if args.chr22:
             if not CHR22_FILE.exists():
-                sys.exit(f"No existe {CHR22_FILE}; ejecuta extract_dbsnp.py o quita --chr22.")
+                sys.exit(
+                    f"No existe {CHR22_FILE}. Lo generaba extract_dbsnp.py "
+                    "(git show 9d2f9e5:extract_dbsnp.py); o quita --chr22."
+                )
             batches.append(chr22_rows(release_id, CHR22_FILE))
 
         for rows in batches:

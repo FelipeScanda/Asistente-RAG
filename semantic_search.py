@@ -1,3 +1,11 @@
+"""Búsqueda semántica con nomic-embed-text y pgvector (PENDIENTE, desconectada).
+
+Código heredado que se retomará al implementar la búsqueda semántica. Hoy no
+lo usa el agente: consulta la tabla ``variants`` de la base antigua
+``rag_demo`` y tiene la configuración escrita en el código. Antes de
+conectarlo habrá que adaptarlo a la base GenomIA y a ``config.py``.
+"""
+
 import requests
 import psycopg
 
