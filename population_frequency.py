@@ -1,9 +1,18 @@
 """Consultas de frecuencia alélica poblacional para GenomIA."""
 
-from search_variant import build_variant_conditions, connect, extract_filters
+from search_variant import (
+    build_variant_conditions,
+    connect,
+    extract_filters,
+    merge_filters,
+    published_frequency_condition,
+    published_variant_condition,
+)
 
 
 MAX_POPULATION_CHARS = 128  # Largo máximo de population.name en el esquema.
+MAX_FREQUENCY_ROWS = 100
+MAX_COMPARISON_ROWS = 50
 
 
 def build_privacy_notice(rows):
@@ -15,9 +24,15 @@ def build_privacy_notice(rows):
     advertirlo explícitamente al usuario.
     """
 
-    masked = sorted({
-        row["population_code"] for row in rows if row.get("is_masked_population")
-    })
+    masked = set()
+    for row in rows:
+        if row.get("is_masked_population"):
+            masked.add(row["population_code"])
+        # Filas de comparación: una columna por población.
+        for side in ("a", "b"):
+            if row.get(f"{side}_is_masked"):
+                masked.add(row[f"{side}_code"])
+    masked = sorted(masked)
 
     if not masked:
         return None
@@ -39,12 +54,45 @@ def list_populations():
             return cur.fetchall()
 
 
+def population_catalog():
+    """Descripción de cada población con datos agregados de cobertura.
+
+    No consulta participantes: solo la tabla population y los conteos de
+    frecuencias publicadas.
+    """
+
+    sql = f"""
+        SELECT
+            p.code, p.name, p.description, p.geographic_region,
+            p.is_internal, p.is_masked,
+            parent.code AS parent_code,
+            count(DISTINCT af.variant_id) AS variants_with_frequency,
+            max(af.sample_count) AS max_sample_count,
+            COALESCE(
+                array_agg(DISTINCT af.source_name) FILTER (WHERE af.source_name IS NOT NULL),
+                ARRAY[]::text[]
+            ) AS sources
+        FROM population p
+        LEFT JOIN population parent ON parent.population_id = p.parent_population_id
+        LEFT JOIN allele_frequency af
+               ON af.population_id = p.population_id
+              AND {published_frequency_condition("af")}
+        GROUP BY p.population_id, parent.code
+        ORDER BY p.code
+    """
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            return cur.fetchall()
+
+
 def available_populations(filters):
     """Códigos de población con frecuencias para las variantes filtradas."""
 
     conditions, parameters = build_variant_conditions(filters, "af.variant_id")
     if not conditions:
         return []
+    conditions.append(published_frequency_condition("af"))
 
     sql = f"""
         SELECT DISTINCT p.code
@@ -63,9 +111,9 @@ def available_populations(filters):
 def search_population_frequencies(question, population=None, k=20):
     """Busca frecuencias alélicas por variante y población.
 
-    ``population`` acepta opcionalmente un código estable (por ejemplo, CHL)
-    o el nombre de una población. Si se omite, busca en todas las poblaciones
-    disponibles para las variantes encontradas.
+    ``population`` acepta opcionalmente un código estable (por ejemplo,
+    SYN_CHL_SUR) o el nombre de una población. Si se omite, busca en todas las
+    poblaciones disponibles para las variantes encontradas.
     """
 
     filters = extract_filters(question)
@@ -73,6 +121,8 @@ def search_population_frequencies(question, population=None, k=20):
         return filters, []
 
     conditions, parameters = build_variant_conditions(filters, "af.variant_id")
+    conditions.append(published_frequency_condition("af"))
+    conditions.append(published_variant_condition("af.variant_id"))
 
     population_value = population.strip() if isinstance(population, str) else ""
     if len(population_value) > MAX_POPULATION_CHARS:
@@ -117,7 +167,7 @@ def search_population_frequencies(question, population=None, k=20):
         ORDER BY p.code, af.source_name, af.source_version, af.allele
         LIMIT %s
     """
-    parameters.append(max(1, min(int(k), 100)))
+    parameters.append(max(1, min(int(k), MAX_FREQUENCY_ROWS)))
 
     with connect() as conn:
         with conn.cursor() as cur:
@@ -125,3 +175,81 @@ def search_population_frequencies(question, population=None, k=20):
             rows = cur.fetchall()
 
     return filters, rows
+
+
+def _population_side(alias, code_parameter):
+    """Subconsulta con las frecuencias publicadas de una población."""
+
+    return f"""
+        SELECT af.variant_id, af.allele, af.allele_count, af.allele_number,
+               af.allele_frequency, af.sample_count, af.source_name,
+               af.source_version, p.code, p.name, p.is_masked
+        FROM allele_frequency af
+        JOIN population p ON p.population_id = af.population_id
+        WHERE upper(p.code) = upper({code_parameter})
+          AND af.allele_frequency IS NOT NULL
+          AND {published_frequency_condition("af")}
+    """
+
+
+def compare_frequencies(question, population_a, population_b, explicit=None, k=10):
+    """Compara la frecuencia de cada alelo entre dos poblaciones.
+
+    Devuelve (filtros, filas, códigos_inexistentes). Las filas se ordenan por
+    la diferencia absoluta de frecuencia, de mayor a menor. Si la consulta no
+    tiene filtros de variante, compara todas las variantes con datos en ambas
+    poblaciones.
+    """
+
+    codes = []
+    for value in (population_a, population_b):
+        code = value.strip() if isinstance(value, str) else ""
+        if not code or len(code) > MAX_POPULATION_CHARS:
+            raise ValueError("Debes indicar dos códigos de población válidos.")
+        codes.append(code)
+
+    known = {row["code"].upper() for row in list_populations()}
+    missing = [code for code in codes if code.upper() not in known]
+    filters = merge_filters(question, explicit)
+    if missing:
+        return filters, [], missing
+
+    conditions, parameters = build_variant_conditions(filters, "v.variant_id")
+    conditions.append(published_variant_condition("v.variant_id"))
+
+    sql = f"""
+        WITH side_a AS ({_population_side("a", "%s")}),
+             side_b AS ({_population_side("b", "%s")})
+        SELECT
+            v.variant_id, v.canonical_name,
+            COALESCE((
+                SELECT jsonb_agg(DISTINCT ei.accession)
+                FROM external_identifier ei
+                WHERE ei.variant_id = v.variant_id AND lower(ei.namespace) = 'dbsnp'
+            ), '[]'::jsonb) AS dbsnp_identifiers,
+            a.allele,
+            a.code AS a_code, a.name AS a_name, a.is_masked AS a_is_masked,
+            a.allele_count AS a_allele_count, a.allele_number AS a_allele_number,
+            a.allele_frequency AS a_frequency, a.sample_count AS a_sample_count,
+            a.source_name AS a_source, a.source_version AS a_source_version,
+            b.code AS b_code, b.name AS b_name, b.is_masked AS b_is_masked,
+            b.allele_count AS b_allele_count, b.allele_number AS b_allele_number,
+            b.allele_frequency AS b_frequency, b.sample_count AS b_sample_count,
+            b.source_name AS b_source, b.source_version AS b_source_version,
+            a.allele_frequency - b.allele_frequency AS difference,
+            count(*) OVER () AS total_matches
+        FROM side_a a
+        JOIN side_b b ON b.variant_id = a.variant_id AND b.allele = a.allele
+        JOIN variant v ON v.variant_id = a.variant_id
+        WHERE {' AND '.join(conditions) if conditions else 'TRUE'}
+        ORDER BY abs(a.allele_frequency - b.allele_frequency) DESC, v.canonical_name
+        LIMIT %s
+    """
+    all_parameters = [codes[0], codes[1], *parameters, max(1, min(int(k), MAX_COMPARISON_ROWS))]
+
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, all_parameters)
+            rows = cur.fetchall()
+
+    return filters, rows, []

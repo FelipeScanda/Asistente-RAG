@@ -29,6 +29,10 @@ def _get_float(name, default):
 # Ollama
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_TIMEOUT = _get_float("OLLAMA_TIMEOUT", 120.0)
+# Tamaño de contexto (tokens) que piden TODOS los clientes de Ollama. Debe ser
+# el mismo para el chat y LangExtract: si difiere, Ollama recarga el modelo en
+# cada cambio (medido: LangExtract pasaba de 1,8 s a 9 s por llamada).
+OLLAMA_NUM_CTX = int(_get_float("OLLAMA_NUM_CTX", 16384))
 
 # Modelo que conversa y elige herramientas.
 LLM_MODEL = os.getenv("GENOMIA_LLM_MODEL", "qwen3:8b")

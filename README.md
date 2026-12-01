@@ -3,11 +3,25 @@
 Asistente conversacional (Ollama + LangChain) que responde preguntas genómicas
 usando herramientas de recuperación:
 
-| Herramienta | Módulo | Fuente |
+| Herramienta | Módulo | Qué responde |
 |---|---|---|
-| `buscar_estructuradamente` | `search_variant.py` | Base GenomIA (variant, external_identifier, variant_placement, variant_annotation) |
-| `consultar_frecuencia_poblacional` | `population_frequency.py` | Base GenomIA (allele_frequency, population, data_release) |
-| `buscar_en_internet` | `web_search.py` | PubMed (NCBI E-utilities) |
+| `buscar_estructuradamente` | `search_variant.py` | Variantes y anotaciones por rsID, HGVS, gen, cromosoma, región, significancia clínica, condición o consecuencia (filtros combinables) |
+| `consultar_frecuencia_poblacional` | `population_frequency.py` | Frecuencias alélicas de una variante por población |
+| `comparar_frecuencias` | `population_frequency.py` | Diferencia de frecuencia de cada alelo entre dos poblaciones |
+| `resumir_gen` | `catalog.py` | Conteos agregados de las variantes de un gen |
+| `listar_poblaciones` | `population_frequency.py` | Poblaciones, descripción, tamaño, si son internas o enmascaradas |
+| `consultar_release` | `catalog.py` | Versiones publicadas de la base |
+| `buscar_en_internet` | `web_search.py` | Literatura de PubMed (NCBI E-utilities) |
+
+Las herramientas solo consultan tablas de información genética. No acceden a
+`participant`, `sample`, `observation`, `genotype`, `analysis_result`,
+`app_user` ni a las tablas de compras o servicios. Solo se muestran variantes y
+frecuencias de releases publicados (`data_release.status = 'published'`) o sin
+release asociado.
+
+LangExtract extrae rsID, gen y cromosoma de la pregunta; los filtros
+explícitos que entrega el LLM tienen prioridad. El chat y LangExtract usan el
+mismo `OLLAMA_NUM_CTX` para que Ollama no recargue el modelo en cada llamada.
 
 La búsqueda semántica (`embedding.py`, base `rag_demo`) está desconectada por
 ahora.

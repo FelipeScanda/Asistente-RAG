@@ -1,0 +1,285 @@
+"""Pruebas de la búsqueda estructurada ampliada y de las herramientas nuevas.
+
+Ejecutar desde la raíz del proyecto:
+    python -m unittest discover -s tests -v
+
+Las pruebas de integración requieren Ollama y la base GenomIA con los datos
+de ``python -m scripts.build_test_data load``; si no están, se omiten.
+"""
+
+import unittest
+import uuid
+from decimal import Decimal
+from unittest import mock
+
+import psycopg
+
+import rag
+from config import DATABASE_URL
+from evidence import (
+    comparison_evidence,
+    gene_summary_evidence,
+    population_evidence,
+    release_evidence,
+)
+from search_variant import (
+    build_variant_conditions,
+    like_pattern,
+    merge_filters,
+    normalize_explicit_filters,
+)
+from test_tools import SERVICES_READY, tool_call
+
+
+def test_data_loaded():
+    if not SERVICES_READY:
+        return False
+    with psycopg.connect(DATABASE_URL, connect_timeout=3) as conn:
+        return conn.execute(
+            "SELECT 1 FROM external_identifier WHERE accession = 'rs6025'"
+        ).fetchone() is not None
+
+
+DATA_READY = test_data_loaded()
+
+
+class ExplicitFilterTests(unittest.TestCase):
+
+    def test_valid_filters_are_normalized(self):
+        filters = normalize_explicit_filters(
+            gene="brca1", chromosome="chr17", start=43_000_000, end=43_200_000,
+            identifier="RS 0080357783", clinical_significance="Drug response",
+            condition=" thrombophilia ", consequence="missense_variant",
+        )
+        self.assertEqual(filters, {
+            "gene": "BRCA1", "chromosome": "17", "start": 43_000_000, "end": 43_200_000,
+            "rs_id": "rs80357783", "clinical_significance": "drug-response",
+            "condition": "thrombophilia", "consequence": "missense_variant",
+        })
+
+    def test_hgvs_identifier_is_kept(self):
+        filters = normalize_explicit_filters(identifier="NM_007294.4:c.66dup")
+        self.assertEqual(filters, {"identifier": "NM_007294.4:c.66dup"})
+
+    def test_invalid_values_raise_clear_errors(self):
+        invalid = [
+            {"start": 100},                                  # región sin cromosoma
+            {"chromosome": "8", "start": 500, "end": 100},   # fin < inicio
+            {"chromosome": "8", "start": 1, "end": 20_000_001},  # ventana demasiado grande
+            {"chromosome": "23"},
+            {"gene": "BRCA1; DROP TABLE"},
+            {"clinical_significance": "pathogenic'--"},
+            {"condition": "x" * 200},
+        ]
+        for arguments in invalid:
+            with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                normalize_explicit_filters(**arguments)
+
+    def test_single_position_region(self):
+        filters = normalize_explicit_filters(chromosome="8", start=19962213)
+        self.assertEqual((filters["start"], filters["end"]), (19962213, 19962213))
+
+
+class ConditionBuilderTests(unittest.TestCase):
+
+    def test_like_pattern_escapes_wildcards(self):
+        self.assertEqual(like_pattern("50%_a"), "%50\\%\\_a%")
+
+    def test_new_filters_are_parameterized(self):
+        filters = normalize_explicit_filters(
+            chromosome="19", start=44_900_000, end=44_910_000,
+            clinical_significance="pathogenic", condition="thrombophilia",
+            identifier="NM_1:c.1A>G",
+        )
+        conditions, parameters = build_variant_conditions(filters, "v.variant_id")
+        sql = " ".join(conditions)
+
+        self.assertNotIn("thrombophilia", sql)
+        self.assertNotIn("NM_1", sql)
+        self.assertIn("(^|-)pathogenic(-|$)", parameters)
+        self.assertIn(44_910_000, parameters)
+        self.assertIn("%thrombophilia%", parameters)
+
+    def test_explicit_identifier_replaces_extracted_rs(self):
+        with mock.patch("search_variant.extract_filters", return_value={"rs_id": "rs1", "gene": "LPL"}):
+            filters = merge_filters("rs1 en LPL", {"identifier": "NM_1:c.1A>G"})
+        self.assertEqual(filters, {"gene": "LPL", "identifier": "NM_1:c.1A>G"})
+
+
+COMPARISON_ROW = {
+    "variant_id": "v1", "canonical_name": "ALDH2 c.1510G>A", "dbsnp_identifiers": ["rs671"],
+    "allele": "A", "a_code": "SYN_CHL", "a_name": "Cohorte", "a_is_masked": False,
+    "a_allele_count": 8, "a_allele_number": 1100, "a_frequency": Decimal("0.0073"),
+    "a_sample_count": 550, "a_source": "SyntheticGenomIA", "a_source_version": "1.0",
+    "b_code": "GNOMAD_GENOMES", "b_name": "gnomAD", "b_is_masked": False,
+    "b_allele_count": 0, "b_allele_number": 100, "b_frequency": Decimal("0"),
+    "b_sample_count": None, "b_source": "GnomAD_genomes", "b_source_version": "b157",
+    "difference": Decimal("0.0073"), "total_matches": 1,
+}
+
+
+class NewEvidenceTests(unittest.TestCase):
+
+    def test_comparison_handles_zero_reference(self):
+        evidence = comparison_evidence(COMPARISON_ROW)
+        self.assertIn("+0.73 puntos porcentuales", evidence["content"])
+        self.assertIn("no calculable", evidence["content"])
+        self.assertIn("sin prueba estadística", evidence["content"])
+
+    def test_population_evidence(self):
+        evidence = population_evidence({
+            "code": "SYN_CHL_SUR", "name": "Sur", "description": None,
+            "geographic_region": "Sur", "is_internal": True, "is_masked": False,
+            "parent_code": "SYN_CHL", "variants_with_frequency": 50,
+            "max_sample_count": 220, "sources": ["SyntheticGenomIA"],
+        })
+        self.assertIn("Cohorte interna de GenomIA: sí", evidence["content"])
+        self.assertIn("Población padre: SYN_CHL", evidence["content"])
+
+    def test_gene_summary_evidence(self):
+        evidence = gene_summary_evidence({
+            "gene": "LPL", "total": 3,
+            "location": [{"reference_assembly": "GRCh38", "contig": "8", "start_pos": 1, "end_pos": 9}],
+            "types": [{"label": "SNV", "n": 3}],
+            "consequences": [{"label": "missense_variant", "n": 2}],
+            "significances": [], "conditions": [],
+            "frequency": {"variants_with_frequency": 3, "populations": ["1000G"]},
+            "examples": [{"canonical_name": "LPL c.1421C>G", "rs_id": "rs328"}],
+        })
+        self.assertIn("Variantes registradas: 3", evidence["content"])
+        self.assertIn("Significancias clínicas (n.º de variantes): no informado", evidence["content"])
+
+    def test_release_evidence(self):
+        evidence = release_evidence({
+            "release_id": "r1", "name": "demo", "version": "1.0", "status": "published",
+            "reference_assembly": "GRCh38", "description": "d", "frozen_at": None,
+            "variant_count": 10, "frequency_count": 2,
+        })
+        self.assertEqual(evidence["key"], "genomia:release:r1")
+
+
+class NewToolTests(unittest.TestCase):
+
+    def test_validation_error_reaches_the_model(self):
+        with self.assertLogs("genomia.rag", level="WARNING"):
+            result = rag.run_tool(tool_call(
+                "buscar_estructuradamente", {"consulta": "región", "inicio": 100},
+            ))
+        self.assertIn("necesita el cromosoma", result["error"])
+
+    def test_structured_total_matches_is_rendered(self):
+        row = {
+            "variant_id": "v1", "canonical_name": "X", "variant_type": "SNV", "status": "active",
+            "dbsnp_identifiers": [], "placements": [], "annotations": [], "total_matches": 12,
+        }
+        with mock.patch("rag.search_structured", return_value=({"gene": "X"}, [row])):
+            payload = rag.run_tool(tool_call("buscar_estructuradamente", {"consulta": "X", "gen": "X"}))
+
+        registry = rag.EvidenceRegistry(1000, 8000)
+        delivered, _ = registry.add_all(payload["evidence"])
+        rendered = rag.render_tool_result("buscar_estructuradamente", payload, delivered, 0)
+        self.assertIn("Coincidencias totales: 12; se muestran 1", rendered)
+
+    def test_compare_reports_unknown_population(self):
+        with mock.patch("rag.compare_frequencies", return_value=({}, [], ["CHILE"])):
+            payload = rag.run_tool(tool_call(
+                "comparar_frecuencias",
+                {"consulta": "x", "poblacion_a": "CHILE", "poblacion_b": "1000G"},
+            ))
+        self.assertIn("No existen las poblaciones CHILE", payload["notes"][0])
+
+    def test_compare_masked_population_adds_notice(self):
+        row = {**COMPARISON_ROW, "a_is_masked": True, "a_code": "SYN_CHL_ENMASCARADA"}
+        with mock.patch("rag.compare_frequencies", return_value=({}, [row], [])):
+            payload = rag.run_tool(tool_call(
+                "comparar_frecuencias",
+                {"consulta": "x", "poblacion_a": "SYN_CHL_ENMASCARADA", "poblacion_b": "1000G"},
+            ))
+        self.assertIn("SYN_CHL_ENMASCARADA", payload["notices"][0])
+
+    def test_unknown_gene_summary(self):
+        with mock.patch("rag.gene_summary", return_value=None):
+            payload = rag.run_tool(tool_call("resumir_gen", {"gen": "NOEXISTE"}))
+        self.assertEqual(payload["evidence"], [])
+        self.assertIn("no tiene variantes", payload["notes"][0])
+
+
+@unittest.skipUnless(DATA_READY, "Requiere Ollama y los datos de scripts.build_test_data")
+class NewToolIntegrationTests(unittest.TestCase):
+
+    def structured(self, consulta, **arguments):
+        payload = rag.run_tool(tool_call("buscar_estructuradamente", {"consulta": consulta, **arguments}))
+        self.assertNotIn("error", payload)
+        return [item["data"]["canonical_name"] for item in payload["evidence"]], payload
+
+    def test_region_search_finds_apoe(self):
+        names, _ = self.structured(
+            "variantes en esa región", cromosoma="19", inicio=44_900_000, fin=44_910_000,
+        )
+        self.assertEqual(len(names), 2)
+        self.assertTrue(all(name.startswith("APOE") for name in names))
+
+    def test_pathogenic_excludes_conflicting_interpretations(self):
+        names, _ = self.structured("variantes patogénicas", gen="BRCA1", significancia_clinica="pathogenic")
+        self.assertEqual(sorted(names), ["BRCA1 c.5266dup", "BRCA1 c.66dup"])
+
+    def test_condition_search(self):
+        names, _ = self.structured("variantes asociadas a trombofilia", condicion="thrombophilia")
+        self.assertIn("F5 c.1601G>A (p.R534Q)", names)
+
+    def test_hgvs_identifier(self):
+        names, _ = self.structured("busca esta variante", identificador="NM_007294.4:c.66dup")
+        self.assertEqual(names, ["BRCA1 c.66dup"])
+
+    def test_compare_frequencies(self):
+        payload = rag.run_tool(tool_call(
+            "comparar_frecuencias",
+            {"consulta": "compara rs671", "poblacion_a": "SYN_CHL", "poblacion_b": "GNOMAD_GENOMES"},
+        ))
+        self.assertEqual(len(payload["evidence"]), 1)
+        self.assertIn("Diferencia SYN_CHL menos GNOMAD_GENOMES", payload["evidence"][0]["content"])
+
+    def test_gene_summary(self):
+        payload = rag.run_tool(tool_call("resumir_gen", {"gen": "lpl"}))
+        self.assertIn("Resumen del gen LPL", payload["evidence"][0]["content"])
+
+    def test_population_catalog(self):
+        payload = rag.run_tool(tool_call("listar_poblaciones", {}))
+        codes = [item["data"]["code"] for item in payload["evidence"]]
+        self.assertIn("SYN_CHL_SUR", codes)
+
+    def test_releases_are_published_only(self):
+        payload = rag.run_tool(tool_call("consultar_release", {}))
+        self.assertTrue(payload["evidence"])
+        self.assertTrue(all(item["data"]["status"] == "published" for item in payload["evidence"]))
+
+    def test_draft_release_variants_are_hidden(self):
+        release_id, variant_id = uuid.uuid4(), uuid.uuid4()
+        accession = f"rs{900_000_000 + variant_id.int % 1_000_000}"
+        with psycopg.connect(DATABASE_URL, autocommit=True) as conn:
+            try:
+                conn.execute(
+                    "INSERT INTO data_release (release_id, name, version, status, reference_assembly) "
+                    "VALUES (%s, %s, '1', 'draft', 'GRCh38')", (release_id, f"draft-{release_id}"),
+                )
+                conn.execute("INSERT INTO variant (variant_id, variant_type) VALUES (%s, 'SNV')", (variant_id,))
+                conn.execute(
+                    "INSERT INTO external_identifier (external_identifier_id, variant_id, namespace, accession) "
+                    "VALUES (%s, %s, 'dbSNP', %s)", (uuid.uuid4(), variant_id, accession),
+                )
+                conn.execute(
+                    "INSERT INTO release_variant (release_id, variant_id) VALUES (%s, %s)",
+                    (release_id, variant_id),
+                )
+
+                _, payload = self.structured("busca", identificador=accession)
+                self.assertEqual(payload["evidence"], [])
+            finally:
+                conn.execute("DELETE FROM release_variant WHERE release_id = %s", (release_id,))
+                conn.execute("DELETE FROM external_identifier WHERE variant_id = %s", (variant_id,))
+                conn.execute("DELETE FROM variant WHERE variant_id = %s", (variant_id,))
+                conn.execute("DELETE FROM data_release WHERE release_id = %s", (release_id,))
+
+
+if __name__ == "__main__":
+    unittest.main()

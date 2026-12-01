@@ -11,8 +11,23 @@ from config import (
     DB_CONNECT_TIMEOUT,
     EXTRACTION_MODEL,
     OLLAMA_BASE_URL,
+    OLLAMA_NUM_CTX,
     OLLAMA_TIMEOUT,
 )
+
+
+MAX_RESULTS = 50
+# Tope de tokens de la respuesta de LangExtract (el JSON esperado usa < 100).
+# Evita generaciones repetitivas que, con un contexto grande, podían durar
+# minutos hasta agotar el timeout.
+EXTRACTION_MAX_OUTPUT_TOKENS = 512
+MAX_REGION_BP = 10_000_000   # Ventana máxima de una búsqueda por región.
+MAX_TEXT_FILTER_CHARS = 128
+
+CHROMOSOME_PATTERN = re.compile(
+    r"(?:chr(?:omosome)?|cromosoma)?\s*(\d{1,2}|X|Y|M|MT)", re.IGNORECASE
+)
+GENE_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,63}")
 
 
 PROMPT = """
@@ -64,6 +79,131 @@ def validate_question(question):
     return question.strip()
 
 
+def normalize_chromosome(value):
+    """'chr8', 'cromosoma 8', '8' -> '8'; 'MT' y 'M' se conservan."""
+
+    match = CHROMOSOME_PATTERN.fullmatch(str(value).strip())
+    if not match:
+        return None
+    chromosome = match.group(1).upper()
+    if chromosome.isdigit() and not 1 <= int(chromosome) <= 22:
+        return None
+    return chromosome
+
+
+def _clean_text(value, name):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{name} debe ser texto.")
+    value = value.strip()
+    if len(value) > MAX_TEXT_FILTER_CHARS:
+        raise ValueError(f"{name} es demasiado largo.")
+    return value or None
+
+
+def normalize_explicit_filters(
+    gene=None, chromosome=None, start=None, end=None, identifier=None,
+    clinical_significance=None, condition=None, consequence=None,
+):
+    """Valida los filtros que el LLM entrega como argumentos explícitos.
+
+    Lanza ``ValueError`` con un mensaje claro si algún valor no es válido.
+    """
+
+    filters = {}
+
+    gene = _clean_text(gene, "gen")
+    if gene:
+        if not GENE_PATTERN.fullmatch(gene):
+            raise ValueError(f"'{gene}' no es un símbolo de gen válido.")
+        filters["gene"] = gene.upper()
+
+    chromosome = _clean_text(None if chromosome is None else str(chromosome), "cromosoma")
+    if chromosome:
+        normalized = normalize_chromosome(chromosome)
+        if normalized is None:
+            raise ValueError(f"'{chromosome}' no es un cromosoma válido.")
+        filters["chromosome"] = normalized
+
+    if start is not None or end is not None:
+        if "chromosome" not in filters:
+            raise ValueError("Una búsqueda por región necesita el cromosoma.")
+        start = int(start if start is not None else end)
+        end = int(end if end is not None else start)
+        if start < 1 or end < start:
+            raise ValueError("La región debe cumplir 1 <= inicio <= fin.")
+        if end - start > MAX_REGION_BP:
+            raise ValueError(f"La región no puede superar {MAX_REGION_BP:,} pares de bases.")
+        filters["start"], filters["end"] = start, end
+
+    identifier = _clean_text(identifier, "identificador")
+    if identifier:
+        match = re.fullmatch(r"rs\s*0*(\d+)", identifier, re.IGNORECASE)
+        if match:
+            filters["rs_id"] = f"rs{int(match.group(1))}"
+        else:
+            filters["identifier"] = identifier
+
+    clinical_significance = _clean_text(clinical_significance, "significancia clínica")
+    if clinical_significance:
+        term = re.sub(r"[\s_]+", "-", clinical_significance.lower())
+        if not re.fullmatch(r"[a-z]+(?:-[a-z]+)*", term):
+            raise ValueError(
+                "La significancia clínica debe ser un término de ClinVar, por "
+                "ejemplo pathogenic, likely-pathogenic, benign o drug-response."
+            )
+        filters["clinical_significance"] = term
+
+    for key, value, name in (
+        ("condition", condition, "condición"),
+        ("consequence", consequence, "consecuencia"),
+    ):
+        value = _clean_text(value, name)
+        if value:
+            filters[key] = value
+
+    return filters
+
+
+def like_pattern(text):
+    """Patrón ILIKE que trata %, _ y \\ del usuario como texto literal."""
+
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def published_variant_condition(variant_column):
+    """La variante es visible si no pertenece a ningún release o si al menos
+    uno de sus releases está publicado (excluye datos en borrador)."""
+
+    return f"""(
+        NOT EXISTS (
+            SELECT 1 FROM release_variant rv_pub
+            WHERE rv_pub.variant_id = {variant_column}
+        )
+        OR EXISTS (
+            SELECT 1 FROM release_variant rv_pub
+            JOIN data_release dr_pub ON dr_pub.release_id = rv_pub.release_id
+            WHERE rv_pub.variant_id = {variant_column}
+              AND dr_pub.status = 'published'
+        )
+    )"""
+
+
+def published_frequency_condition(frequency_alias):
+    """Frecuencias externas (sin release) o de un release publicado."""
+
+    return f"""(
+        {frequency_alias}.release_id IS NULL
+        OR EXISTS (
+            SELECT 1 FROM data_release dr_pub
+            WHERE dr_pub.release_id = {frequency_alias}.release_id
+              AND dr_pub.status = 'published'
+        )
+    )"""
+
+
 def connect():
     """Abre una conexión a GenomIA con filas como diccionarios."""
 
@@ -75,7 +215,11 @@ def connect():
 
 
 def build_variant_conditions(filters, variant_column):
-    """Construye condiciones SQL para rs_id, gen y cromosoma.
+    """Construye condiciones SQL a partir de los filtros normalizados.
+
+    Filtros: rs_id, identifier (cualquier catálogo o HGVS), gene, chromosome,
+    start/end (región, requiere chromosome), clinical_significance,
+    condition y consequence.
 
     ``variant_column`` es la columna con el ``variant_id`` de la consulta
     externa (por ejemplo ``v.variant_id`` o ``af.variant_id``). Es siempre un
@@ -120,6 +264,84 @@ def build_variant_conditions(filters, variant_column):
         )
         parameters.append(aliases)
 
+    if "start" in filters:
+        chromosome = filters["chromosome"]
+        aliases = ["M", "MT"] if chromosome in {"M", "MT"} else [chromosome]
+        conditions.append(
+            f"""EXISTS (
+                SELECT 1 FROM variant_placement vp_region
+                WHERE vp_region.variant_id = {variant_column}
+                  AND upper(regexp_replace(vp_region.contig, '^chr', '', 'i')) = ANY(%s)
+                  AND vp_region.start_pos <= %s
+                  AND vp_region.end_pos >= %s
+            )"""
+        )
+        parameters.extend([aliases, filters["end"], filters["start"]])
+
+    if "identifier" in filters:
+        conditions.append(
+            f"""(
+                EXISTS (
+                    SELECT 1 FROM external_identifier ei_any
+                    WHERE ei_any.variant_id = {variant_column}
+                      AND lower(ei_any.accession) = lower(%s)
+                )
+                OR EXISTS (
+                    SELECT 1 FROM variant_annotation va_hgvs
+                    WHERE va_hgvs.variant_id = {variant_column}
+                      AND lower(va_hgvs.payload->>'hgvs') = lower(%s)
+                )
+                OR EXISTS (
+                    SELECT 1 FROM variant v_name
+                    WHERE v_name.variant_id = {variant_column}
+                      AND (lower(v_name.canonical_name) = lower(%s)
+                           OR lower(v_name.vrs_id) = lower(%s))
+                )
+            )"""
+        )
+        parameters.extend([filters["identifier"]] * 4)
+
+    if "clinical_significance" in filters:
+        # Coincidencia por palabras completas dentro de cada etiqueta: el
+        # término "pathogenic" encuentra "pathogenic" y "likely-pathogenic",
+        # pero no "conflicting-interpretations-of-pathogenicity". El término
+        # ya fue validado como [a-z-], por lo que es seguro en la regex.
+        conditions.append(
+            f"""EXISTS (
+                SELECT 1 FROM variant_annotation va_clin
+                CROSS JOIN LATERAL unnest(
+                    string_to_array(va_clin.clinical_significance, ';')
+                ) AS significance_label
+                WHERE va_clin.variant_id = {variant_column}
+                  AND lower(trim(significance_label)) ~ %s
+            )"""
+        )
+        parameters.append(f"(^|-){filters['clinical_significance']}(-|$)")
+
+    if "condition" in filters:
+        conditions.append(
+            f"""EXISTS (
+                SELECT 1 FROM variant_annotation va_cond
+                CROSS JOIN LATERAL jsonb_array_elements_text(
+                    CASE WHEN jsonb_typeof(va_cond.payload->'conditions') = 'array'
+                         THEN va_cond.payload->'conditions' ELSE '[]'::jsonb END
+                ) AS condition_name
+                WHERE va_cond.variant_id = {variant_column}
+                  AND condition_name ILIKE %s
+            )"""
+        )
+        parameters.append(like_pattern(filters["condition"]))
+
+    if "consequence" in filters:
+        conditions.append(
+            f"""EXISTS (
+                SELECT 1 FROM variant_annotation va_cons
+                WHERE va_cons.variant_id = {variant_column}
+                  AND va_cons.consequence ILIKE %s
+            )"""
+        )
+        parameters.append(like_pattern(filters["consequence"]))
+
     return conditions, parameters
 
 
@@ -132,7 +354,11 @@ def extract_filters(question):
         examples=EXAMPLES,
         model_id=EXTRACTION_MODEL,
         model_url=OLLAMA_BASE_URL,
-        language_model_params={"timeout": int(OLLAMA_TIMEOUT)},
+        language_model_params={
+            "timeout": int(OLLAMA_TIMEOUT),
+            "num_ctx": OLLAMA_NUM_CTX,
+            "max_output_tokens": EXTRACTION_MAX_OUTPUT_TOKENS,
+        },
         show_progress=False,
     )
     filters = {}
@@ -145,33 +371,55 @@ def extract_filters(question):
             match = re.fullmatch(r"rs\s*0*(\d+)", value, re.IGNORECASE)
             if match:
                 filters["rs_id"] = f"rs{int(match.group(1))}"
-        elif category == "gene" and re.fullmatch(r"[A-Za-z0-9.-]+", value):
+        elif category == "gene" and GENE_PATTERN.fullmatch(value):
             filters["gene"] = value.upper()
         elif category == "chromosome":
-            match = re.fullmatch(
-                r"(?:chr(?:omosome)?\s*)?(\d{1,2}|X|Y|M|MT)",
-                value,
-                re.IGNORECASE,
-            )
-            if match:
-                filters["chromosome"] = match.group(1).upper()
+            chromosome = normalize_chromosome(value)
+            if chromosome:
+                filters["chromosome"] = chromosome
 
     return filters
 
 
-def search_structured(question, k=5):
+def merge_filters(question, explicit=None):
+    """Combina lo que LangExtract extrae de la pregunta con los filtros
+    explícitos del LLM. Los explícitos tienen prioridad."""
+
+    explicit = explicit or {}
+    filters = extract_filters(question)
+
+    # Si el LLM entrega un identificador o una región, el rsID o cromosoma que
+    # LangExtract encuentre en la pregunta podría contradecirlos.
+    if "identifier" in explicit:
+        filters.pop("rs_id", None)
+    filters.update(explicit)
+    return filters
+
+
+def search_structured(question, k=5, explicit=None):
     """Busca variantes y anotaciones mediante filtros exactos en GenomIA.
 
-    ``variant`` es la identidad principal. Los filtros usan ``EXISTS`` para no
-    duplicar variantes cuando tienen múltiples identificadores, placements o
-    anotaciones.
+    ``explicit`` contiene filtros ya validados por
+    ``normalize_explicit_filters``. ``variant`` es la identidad principal; los
+    filtros usan ``EXISTS`` para no duplicar variantes con múltiples
+    identificadores, ubicaciones o anotaciones. Cada fila incluye
+    ``total_matches`` con el total de coincidencias antes del límite.
     """
 
-    filters = extract_filters(question)
+    filters = merge_filters(question, explicit)
     if not filters:
         return filters, []
 
     conditions, parameters = build_variant_conditions(filters, "v.variant_id")
+    conditions.append(published_variant_condition("v.variant_id"))
+
+    if "start" in filters:
+        order_by = """(
+            SELECT min(vp_order.start_pos) FROM variant_placement vp_order
+            WHERE vp_order.variant_id = v.variant_id
+        ), v.variant_id"""
+    else:
+        order_by = "v.canonical_name NULLS LAST, v.variant_id"
 
     sql = f"""
         SELECT
@@ -211,13 +459,14 @@ def search_structured(question, k=5):
                 ))
                 FROM variant_annotation va
                 WHERE va.variant_id = v.variant_id
-            ), '[]'::jsonb) AS annotations
+            ), '[]'::jsonb) AS annotations,
+            count(*) OVER () AS total_matches
         FROM variant v
         WHERE {' AND '.join(conditions)}
-        ORDER BY v.canonical_name NULLS LAST, v.variant_id
+        ORDER BY {order_by}
         LIMIT %s
     """
-    parameters.append(max(1, min(int(k), 50)))
+    parameters.append(max(1, min(int(k), MAX_RESULTS)))
 
     with connect() as conn:
         with conn.cursor() as cur:

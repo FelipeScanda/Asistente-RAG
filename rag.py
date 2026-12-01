@@ -6,10 +6,12 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+import psycopg
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 
+from catalog import gene_summary, published_releases
 from config import (
     EXTRACTION_MODEL,
     LLM_MODEL,
@@ -18,25 +20,30 @@ from config import (
     MAX_TOOL_ROUNDS,
     MAX_TURN_EVIDENCE_CHARS,
     OLLAMA_BASE_URL,
+    OLLAMA_NUM_CTX,
     OLLAMA_TIMEOUT,
     TURN_LOG_PATH,
 )
 from evidence import (
     EvidenceRegistry,
+    comparison_evidence,
     finalize_answer,
     frequency_evidence,
+    gene_summary_evidence,
+    population_evidence,
     pubmed_evidence,
+    release_evidence,
     variant_evidence,
 )
-import psycopg
-
 from population_frequency import (
     available_populations,
     build_privacy_notice,
+    compare_frequencies,
     list_populations,
+    population_catalog,
     search_population_frequencies,
 )
-from search_variant import search_structured
+from search_variant import normalize_explicit_filters, search_structured
 from turn_log import append_turn
 from web_search import search_pubmed
 
@@ -47,16 +54,30 @@ logger = logging.getLogger("genomia.rag")
 SYSTEM_PROMPT = f"""
 Eres Genomin, el asistente de genómica de GenomIA. Respondes siempre en español.
 
-Herramientas disponibles:
-- buscar_estructuradamente: datos de variantes de la base GenomIA
-  (identificadores dbSNP, ubicación, alelos, gen, consecuencia, significancia
-  clínica). Úsala cuando la pregunta mencione un rsID, un gen o un cromosoma.
-- consultar_frecuencia_poblacional: frecuencias alélicas de la base GenomIA por
-  población. Úsala para frecuencia, prevalencia o comparación entre
-  poblaciones. Entrega el parámetro poblacion solo si el usuario nombra una
-  población, usando el código exacto de la lista de la herramienta; para
-  comparar poblaciones o si no se nombra ninguna, omítelo y la herramienta
-  devolverá todas las disponibles. Nunca inventes códigos de población.
+Herramientas de la base GenomIA:
+- buscar_estructuradamente: variantes y sus anotaciones (identificadores,
+  ubicación, alelos, gen, consecuencia, significancia clínica y condiciones de
+  ClinVar). Además de la consulta, completa los filtros explícitos que
+  correspondan: gen, cromosoma, región (inicio y fin), identificador (rsID o
+  HGVS), significancia clínica, condición o consecuencia. Los términos de
+  significancia, condición y consecuencia van en inglés, como en ClinVar
+  (por ejemplo: pathogenic, drug-response, thrombophilia, missense_variant).
+- consultar_frecuencia_poblacional: frecuencias alélicas de una variante por
+  población. Entrega el parámetro poblacion solo si el usuario nombra una
+  población, con el código exacto de la lista de la herramienta; si no, omítelo
+  y la herramienta devolverá todas las disponibles.
+- comparar_frecuencias: diferencia de frecuencia entre dos poblaciones (por
+  ejemplo, una cohorte chilena frente a gnomAD) para una variante, un gen o
+  todas las variantes con datos en ambas.
+- resumir_gen: conteos agregados de las variantes de un gen (tipos,
+  consecuencias, significancias, condiciones y poblaciones con datos). Úsala
+  para preguntas generales como "¿qué hay en GenomIA sobre LPL?".
+- listar_poblaciones: poblaciones disponibles, su descripción, tamaño y si son
+  internas o enmascaradas.
+- consultar_release: versiones (releases) publicadas de la base y su contenido.
+Nunca inventes códigos de población: usa solo los de la lista de las herramientas.
+
+Herramienta externa:
 - buscar_en_internet: literatura científica de PubMed. Úsala para conceptos,
   mecanismos biológicos, evidencia clínica, información reciente o cuando se
   pida bibliografía. Escribe el parámetro consulta en inglés, con términos
@@ -68,6 +89,8 @@ Uso de herramientas:
 - Puedes llamar hasta {MAX_TOOL_CALLS} herramientas por pregunta. Si la pregunta
   tiene varias partes (por ejemplo, frecuencias y literatura), llama una
   herramienta para cada parte. No repitas una llamada con los mismos argumentos.
+- Si una herramienta informa un error en sus argumentos, corrígelos y vuelve a
+  intentarlo una vez.
 - Para saludos o conversación casual no llames herramientas.
 - Responde solo sobre genómica, genética o áreas relacionadas. Si te piden otra
   cosa (por ejemplo, escribir código), indica amablemente que no puedes hacerlo.
@@ -81,10 +104,13 @@ Cómo responder:
 - No incluyas afirmaciones que no estén respaldadas por alguna evidencia ni
   completes vacíos con tu conocimiento. Si las evidencias no bastan para
   responder, dilo claramente.
+- Si el resultado indica más coincidencias de las mostradas, dilo y ofrece
+  acotar la búsqueda.
 - No escribas una sección de referencias ni enlaces: el sistema agrega
   automáticamente las referencias de las evidencias que cites.
 - Respeta las etiquetas de los datos: no confundas alelos totales analizados
-  con individuos analizados.
+  con individuos analizados. Las comparaciones de frecuencia son descriptivas:
+  no afirmes que una diferencia es estadísticamente significativa.
 - Si una herramienta devuelve un error, informa que no se pudo consultar esa
   fuente y no completes la respuesta con conocimiento propio.
 - Solo si el resultado de una herramienta contiene una línea "Aviso de
@@ -108,16 +134,52 @@ def tool_payload(filters=None, evidence=None, notices=None, error=None, **extra)
     return json.dumps(payload, ensure_ascii=False, default=str)
 
 
-@tool
-def buscar_estructuradamente(consulta: str, limite: int = 5) -> str:
-    """Busca variantes de GenomIA por rsID, gen o cromosoma.
+def total_matches(rows):
+    return rows[0]["total_matches"] if rows else 0
 
-    Recupera identificadores dbSNP, ubicaciones y anotaciones. Úsala cuando la
-    pregunta mencione explícitamente alguno de esos datos.
+
+@tool(parse_docstring=True)
+def buscar_estructuradamente(
+    consulta: str,
+    gen: str | None = None,
+    cromosoma: str | None = None,
+    inicio: int | None = None,
+    fin: int | None = None,
+    identificador: str | None = None,
+    significancia_clinica: str | None = None,
+    condicion: str | None = None,
+    consecuencia: str | None = None,
+    limite: int = 5,
+) -> str:
+    """Busca variantes de GenomIA y sus anotaciones con filtros combinables.
+
+    Además de la consulta, completa los filtros explícitos que correspondan.
+    Todos los filtros se combinan con Y.
+
+    Args:
+        consulta: Pregunta del usuario, tal como la escribió.
+        gen: Símbolo del gen, por ejemplo LPL o BRCA1.
+        cromosoma: Cromosoma (1-22, X, Y o MT). Obligatorio si se usa inicio o fin.
+        inicio: Posición inicial de la región en GRCh38 (1-based).
+        fin: Posición final de la región en GRCh38 (1-based).
+        identificador: rsID, HGVS (por ejemplo NM_007294.4:c.66dup) u otro identificador.
+        significancia_clinica: Término de ClinVar en inglés, por ejemplo pathogenic, likely-pathogenic, benign, risk-factor o drug-response.
+        condicion: Enfermedad o rasgo en inglés, como aparece en ClinVar, por ejemplo thrombophilia o hereditary breast ovarian cancer.
+        consecuencia: Consecuencia funcional (Sequence Ontology), por ejemplo missense_variant, stop_gained o frameshift_variant.
+        limite: Número máximo de variantes a devolver (1 a 50).
     """
 
-    filters, rows = search_structured(consulta, k=limite)
-    return tool_payload(filters, [variant_evidence(row) for row in rows])
+    explicit = normalize_explicit_filters(
+        gene=gen, chromosome=cromosoma, start=inicio, end=fin,
+        identifier=identificador, clinical_significance=significancia_clinica,
+        condition=condicion, consequence=consecuencia,
+    )
+    filters, rows = search_structured(consulta, k=limite, explicit=explicit)
+    return tool_payload(
+        filters,
+        [variant_evidence(row) for row in rows],
+        total_matches=total_matches(rows),
+    )
 
 
 @tool
@@ -128,9 +190,9 @@ def consultar_frecuencia_poblacional(
 ) -> str:
     """Consulta frecuencias alélicas de GenomIA por variante y población.
 
-    Úsala para preguntas de frecuencia, prevalencia o comparación entre
-    poblaciones. ``poblacion`` acepta el código de la lista (por ejemplo, SYN_CHL_SUR) o el nombre
-    exacto; si se omite, busca en todas las poblaciones disponibles.
+    Úsala para preguntas de frecuencia o prevalencia de una variante.
+    ``poblacion`` acepta un código de la lista (por ejemplo, SYN_CHL_SUR) o el
+    nombre exacto; si se omite, busca en todas las poblaciones disponibles.
     """
 
     filters, rows = search_population_frequencies(
@@ -160,6 +222,89 @@ def consultar_frecuencia_poblacional(
     )
 
 
+@tool(parse_docstring=True)
+def comparar_frecuencias(
+    consulta: str,
+    poblacion_a: str,
+    poblacion_b: str,
+    gen: str | None = None,
+    limite: int = 10,
+) -> str:
+    """Compara frecuencias alélicas entre dos poblaciones de GenomIA.
+
+    Ordena los alelos por la diferencia absoluta de frecuencia. Si la consulta
+    no menciona una variante ni un gen, compara todas las variantes con datos
+    en ambas poblaciones.
+
+    Args:
+        consulta: Pregunta del usuario, tal como la escribió.
+        poblacion_a: Código exacto de la primera población, por ejemplo SYN_CHL.
+        poblacion_b: Código exacto de la población de referencia, por ejemplo GNOMAD_GENOMES.
+        gen: Símbolo del gen para limitar la comparación, por ejemplo LPL.
+        limite: Número máximo de alelos a devolver (1 a 50).
+    """
+
+    explicit = normalize_explicit_filters(gene=gen)
+    filters, rows, missing = compare_frequencies(
+        consulta, poblacion_a, poblacion_b, explicit=explicit, k=limite,
+    )
+    notes = []
+    if missing:
+        notes.append(
+            f"No existen las poblaciones {', '.join(missing)}. Usa un código de la "
+            "lista de la herramienta."
+        )
+    elif not rows:
+        notes.append("No hay alelos con frecuencia en ambas poblaciones para estos filtros.")
+
+    notice = build_privacy_notice(rows)
+    return tool_payload(
+        filters,
+        [comparison_evidence(row) for row in rows],
+        [notice] if notice else [],
+        notes=notes,
+        total_matches=total_matches(rows),
+    )
+
+
+@tool(parse_docstring=True)
+def resumir_gen(gen: str) -> str:
+    """Resume las variantes de un gen en GenomIA con conteos agregados.
+
+    Args:
+        gen: Símbolo del gen, por ejemplo LPL o BRCA1.
+    """
+
+    summary = gene_summary(gen)
+    if summary is None:
+        return tool_payload(
+            {"gene": gen.strip().upper()},
+            notes=[f"El gen {gen} no tiene variantes en GenomIA."],
+        )
+    return tool_payload({"gene": summary["gene"]}, [gene_summary_evidence(summary)])
+
+
+@tool
+def listar_poblaciones() -> str:
+    """Lista las poblaciones de GenomIA con su descripción y cobertura.
+
+    Indica si cada población es interna o enmascarada, su población padre, el
+    número de variantes con frecuencia y el máximo de individuos analizados.
+    """
+
+    return tool_payload(None, [population_evidence(row) for row in population_catalog()])
+
+
+@tool
+def consultar_release() -> str:
+    """Describe las versiones (releases) publicadas de la base GenomIA.
+
+    Incluye estado, ensamblaje, número de variantes y frecuencias de cada una.
+    """
+
+    return tool_payload(None, [release_evidence(row) for row in published_releases()])
+
+
 @tool
 def buscar_en_internet(consulta: str, limite: int = 3) -> str:
     """Busca literatura biomédica en PubMed.
@@ -181,12 +326,12 @@ def buscar_en_internet(consulta: str, limite: int = 3) -> str:
     )
 
 
-def add_population_catalog(selected_tool):
-    """Agrega a la descripción de la herramienta los códigos de población.
+def add_population_catalog(*selected_tools):
+    """Agrega a la descripción de las herramientas los códigos de población.
 
     Sin esta lista, el modelo inventaba códigos (por ejemplo "CHL") cuando el
     usuario nombraba una población con sus propias palabras. Si la base no
-    responde, la herramienta conserva su descripción original.
+    responde, las herramientas conservan su descripción original.
     """
 
     try:
@@ -197,17 +342,22 @@ def add_population_catalog(selected_tool):
 
     if populations:
         catalog = "; ".join(f"{row['code']} = {row['name']}" for row in populations)
-        selected_tool.description += (
-            "\n\nCódigos de población disponibles (usa el código exacto en "
-            f"poblacion): {catalog}."
-        )
+        for selected_tool in selected_tools:
+            selected_tool.description += (
+                "\n\nCódigos de población disponibles (usa el código exacto): "
+                f"{catalog}."
+            )
 
 
-add_population_catalog(consultar_frecuencia_poblacional)
+add_population_catalog(consultar_frecuencia_poblacional, comparar_frecuencias)
 
 TOOLS = [
     buscar_estructuradamente,
     consultar_frecuencia_poblacional,
+    comparar_frecuencias,
+    resumir_gen,
+    listar_poblaciones,
+    consultar_release,
     buscar_en_internet,
 ]
 TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}
@@ -217,6 +367,7 @@ LLM = ChatOllama(
     base_url=OLLAMA_BASE_URL,
     temperature=0,
     reasoning=False,
+    num_ctx=OLLAMA_NUM_CTX,
     client_kwargs={"timeout": OLLAMA_TIMEOUT},
 )
 LLM_WITH_TOOLS = LLM.bind_tools(TOOLS)
@@ -250,6 +401,11 @@ def run_tool(tool_call):
 
     try:
         return json.loads(selected_tool.invoke(tool_call["args"]))
+    except ValueError as error:
+        # Errores de validación de argumentos: el mensaje lo escribimos
+        # nosotros y ayuda al modelo a corregir la llamada.
+        logger.warning("Argumentos inválidos en %s: %s", tool_name, error)
+        return {"error": f"Argumentos inválidos en {tool_name}: {error}"}
     except Exception as error:
         logger.exception("Falló la herramienta %s", tool_name)
         return {
@@ -288,6 +444,13 @@ def render_tool_result(tool_name, payload, delivered, omitted):
 
     if omitted:
         lines.append(f"Se omitieron {omitted} resultados por el límite de contexto.")
+
+    total = payload.get("total_matches")
+    if total and total > len(delivered):
+        lines.append(
+            f"Coincidencias totales: {total}; se muestran {len(delivered)}. "
+            "La búsqueda se puede acotar con más filtros."
+        )
 
     lines.extend(f"Nota: {note}" for note in payload.get("notes", []))
 

@@ -5,7 +5,9 @@ de PubMed). Este módulo los convierte en un formato común:
 
     {
         "key": "pubmed:12345",        # identidad para deduplicar
-        "source_type": "pubmed",      # genomia_variant | genomia_frequency | pubmed
+        "source_type": "pubmed",      # genomia_variant, genomia_frequency,
+                                      # genomia_comparison, genomia_population,
+                                      # genomia_gene_summary, genomia_release, pubmed
         "content": "...",             # texto con campos etiquetados para el LLM
         "citation": "...",            # referencia que se muestra al usuario
         "url": "..." | None,
@@ -199,6 +201,143 @@ def pubmed_evidence(source):
         "citation": source.get("reference") or f"PMID: {source['id']}",
         "url": source.get("url"),
         "data": source,
+    }
+
+
+def _yes_no(value):
+    return "sí" if value else "no"
+
+
+def _variant_label(row):
+    name = row.get("canonical_name") or str(row["variant_id"])
+    rs_ids = _dbsnp_ids(row.get("dbsnp_identifiers"))
+    return f"{name} ({', '.join(rs_ids)})" if rs_ids else name
+
+
+def comparison_evidence(row):
+    """Comparación de un alelo entre dos poblaciones (``compare_frequencies``)."""
+
+    label = _variant_label(row)
+    sides = []
+    for side in ("a", "b"):
+        masked = ", población enmascarada" if row.get(f"{side}_is_masked") else ""
+        sides.append(
+            f"{row[f'{side}_code']} ({_value(row.get(f'{side}_name'))}{masked}): "
+            f"frecuencia {_frequency_text(row.get(f'{side}_frequency'))}, "
+            f"{_value(row.get(f'{side}_allele_count'))} copias del alelo de "
+            f"{_value(row.get(f'{side}_allele_number'))} alelos analizados, "
+            f"individuos analizados {_value(row.get(f'{side}_sample_count'))}, "
+            f"fuente {_value(row.get(f'{side}_source'))} {_value(row.get(f'{side}_source_version'))}"
+        )
+
+    difference = float(row["difference"])
+    b_frequency = float(row["b_frequency"])
+    ratio = (
+        f"{float(row['a_frequency']) / b_frequency:.2f}" if b_frequency > 0
+        else "no calculable (frecuencia 0 en la segunda población)"
+    )
+    content = (
+        f"Comparación de frecuencias de la variante {label}, alelo {row['allele']}. "
+        f"{sides[0]}. {sides[1]}. "
+        f"Diferencia {row['a_code']} menos {row['b_code']}: {difference:+.4f} "
+        f"({difference * 100:+.2f} puntos porcentuales). "
+        f"Razón {row['a_code']}/{row['b_code']}: {ratio}. "
+        "Es una comparación descriptiva, sin prueba estadística."
+    )
+
+    return {
+        "key": f"genomia:comparison:{row['variant_id']}:{row['allele']}:{row['a_code']}:{row['b_code']}",
+        "source_type": "genomia_comparison",
+        "content": content,
+        "citation": (
+            f"Base GenomIA: frecuencias de {label} en {row['a_code']} "
+            f"({_value(row.get('a_source'))}) y {row['b_code']} ({_value(row.get('b_source'))})."
+        ),
+        "url": None,
+        "data": row,
+    }
+
+
+def population_evidence(row):
+    """Descripción de una población (``population_catalog``)."""
+
+    content = (
+        f"Población {row['code']}: {_value(row.get('name'))}. "
+        f"Descripción: {_value(row.get('description'))}. "
+        f"Región: {_value(row.get('geographic_region'))}. "
+        f"Cohorte interna de GenomIA: {_yes_no(row.get('is_internal'))}. "
+        f"Enmascarada: {_yes_no(row.get('is_masked'))}. "
+        f"Población padre: {_value(row.get('parent_code'))}. "
+        f"Variantes con frecuencia publicada: {_value(row.get('variants_with_frequency'))}. "
+        f"Individuos analizados (máximo informado): {_value(row.get('max_sample_count'))}. "
+        f"Fuentes: {', '.join(row.get('sources') or []) or NOT_REPORTED}."
+    )
+    return {
+        "key": f"genomia:population:{row['code']}",
+        "source_type": "genomia_population",
+        "content": content,
+        "citation": f"Base GenomIA: población {row['code']} ({_value(row.get('name'))}).",
+        "url": None,
+        "data": row,
+    }
+
+
+def _counts(rows):
+    return ", ".join(f"{row['label']} ({row['n']})" for row in rows) or NOT_REPORTED
+
+
+def gene_summary_evidence(summary):
+    """Resumen agregado de un gen (``gene_summary``)."""
+
+    locations = "; ".join(
+        f"{row['reference_assembly']} cromosoma {row['contig']}:{row['start_pos']}-{row['end_pos']}"
+        for row in summary["location"]
+    ) or NOT_REPORTED
+    examples = ", ".join(
+        f"{row['canonical_name']}" + (f" ({row['rs_id']})" if row.get("rs_id") else "")
+        for row in summary["examples"]
+    )
+    frequency = summary["frequency"]
+    content = (
+        f"Resumen del gen {summary['gene']} en GenomIA. "
+        f"Variantes registradas: {summary['total']}. "
+        f"Ubicación de las variantes: {locations}. "
+        f"Tipos de variante (n.º de variantes): {_counts(summary['types'])}. "
+        f"Consecuencias (n.º de variantes): {_counts(summary['consequences'])}. "
+        f"Significancias clínicas (n.º de variantes): {_counts(summary['significances'])}. "
+        f"Condiciones más frecuentes (n.º de variantes): {_counts(summary['conditions'])}. "
+        f"Variantes con frecuencias poblacionales: {frequency['variants_with_frequency']} "
+        f"(poblaciones: {', '.join(frequency['populations']) or NOT_REPORTED}). "
+        f"Ejemplos de variantes: {examples or NOT_REPORTED}."
+    )
+    return {
+        "key": f"genomia:gene_summary:{summary['gene']}",
+        "source_type": "genomia_gene_summary",
+        "content": content,
+        "citation": f"Base GenomIA: resumen del gen {summary['gene']} ({summary['total']} variantes).",
+        "url": None,
+        "data": summary,
+    }
+
+
+def release_evidence(row):
+    """Descripción de un release publicado (``published_releases``)."""
+
+    content = (
+        f"Release {row['name']} versión {row['version']}: estado {row['status']}, "
+        f"ensamblaje {_value(row.get('reference_assembly'))}, "
+        f"variantes incluidas {row['variant_count']}, "
+        f"frecuencias calculadas en el release {row['frequency_count']}, "
+        f"congelado el {_value(row.get('frozen_at'))}. "
+        f"Descripción: {_value(row.get('description'))}"
+    )
+    return {
+        "key": f"genomia:release:{row['release_id']}",
+        "source_type": "genomia_release",
+        "content": content,
+        "citation": f"Base GenomIA: release {row['name']} {row['version']}.",
+        "url": None,
+        "data": row,
     }
 
 
