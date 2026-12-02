@@ -63,3 +63,9 @@ MAX_TURN_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_TURN_EVIDENCE_CHARS", 8000)
 
 # Registro de turnos para evaluación (ASTRID). Vacío desactiva el registro.
 TURN_LOG_PATH = os.getenv("GENOMIA_TURN_LOG_PATH", "logs/turns.jsonl")
+
+# Glosario oficial de Sequence Ontology (generado con scripts/build_so_glossary.py).
+SO_GLOSSARY_PATH = os.getenv(
+    "GENOMIA_SO_GLOSSARY_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "seeds", "so_variant_terms.json"),
+)

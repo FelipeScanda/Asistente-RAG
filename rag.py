@@ -32,6 +32,7 @@ from evidence import (
     finalize_answer,
     frequency_evidence,
     gene_summary_evidence,
+    ontology_evidence,
     population_evidence,
     pubmed_evidence,
     release_evidence,
@@ -45,7 +46,13 @@ from population_frequency import (
     population_catalog,
     search_population_frequencies,
 )
-from search_variant import normalize_explicit_filters, search_structured, similar_conditions
+from search_variant import (
+    identifier_only,
+    normalize_explicit_filters,
+    search_structured,
+    similar_conditions,
+)
+from sequence_ontology import lookup_term, parent_definitions
 from turn_log import append_turn
 from web_search import search_pubmed
 
@@ -78,6 +85,9 @@ Herramientas de la base GenomIA:
 - listar_poblaciones: poblaciones disponibles, su descripción, tamaño y si son
   internas o enmascaradas.
 - consultar_release: versiones (releases) publicadas de la base y su contenido.
+- definir_termino_variante: definición oficial de Sequence Ontology de un tipo
+  de variante o consecuencia (por ejemplo missense_variant, frameshift_variant,
+  stop_gained, intron_variant o SNV).
 Nunca inventes códigos de población: usa solo los de la lista de las herramientas.
 
 Herramienta externa:
@@ -139,10 +149,14 @@ Cómo responder:
 - Atribuye a cada artículo solo lo que su resumen dice explícitamente sobre la
   variante o el gen consultado; si solo lo menciona entre otros, no le
   atribuyas resultados.
-- Si te piden definir un concepto (por ejemplo, qué es una variante missense),
-  usa solo lo que digan las evidencias; si no contienen una definición, dilo y
-  resume lo que sí informan. Para buscar definiciones en PubMed, agrega
-  "review" a la consulta.
+- Si te piden definir un tipo de variante o consecuencia (por ejemplo, qué es
+  una variante missense o un frameshift), usa definir_termino_variante con el
+  término en inglés. Para otros conceptos, usa solo lo que digan las
+  evidencias; si no contienen una definición, dilo y resume lo que sí
+  informan. Para buscar definiciones en PubMed, agrega "review" a la consulta.
+- Una variante con varios alelos alternativos es una sola variante: no digas
+  que hay varias variantes. Atribuye cada anotación (consecuencia,
+  significancia clínica, condiciones) solo al alelo bajo el que aparece.
 - No escribas enlaces ni URL: el sistema agrega los enlaces verificados.
 - Si el resultado indica más coincidencias de las mostradas, dilo y ofrece
   acotar la búsqueda.
@@ -248,6 +262,15 @@ def buscar_estructuradamente(
     )
     filters, rows = search_structured(consulta, k=limite, explicit=explicit)
     notes = []
+    relaxed = identifier_only(filters) if not rows else None
+    if relaxed:
+        _, rows = search_structured(None, k=limite, explicit=relaxed)
+        if rows:
+            dropped = ", ".join(f"{k}={v}" for k, v in filters.items() if k not in relaxed)
+            notes.append(
+                f"La variante pedida no cumple los filtros adicionales ({dropped}); "
+                "se muestra sin ellos. Responde con sus anotaciones reales."
+            )
     # Sin resultados por condición: sugerimos nombres reales de la base para
     # que el modelo reintente con el texto exacto en vez de abstenerse.
     if not rows and filters.get("condition"):
@@ -258,6 +281,10 @@ def buscar_estructuradamente(
                "corresponde a lo que pidió el usuario, vuelve a buscar con ese texto exacto."
                if suggestions else "No hay condiciones parecidas en la base.")
         )
+    if rows:
+        # El modelo decía "varias variantes" cuando había una sola con varios
+        # alelos; el conteo explícito evita esa confusión.
+        notes.append(f"Variantes distintas encontradas: {total_matches(rows)}.")
     return tool_payload(
         filters,
         [variant_evidence(row) for row in rows],
@@ -400,6 +427,34 @@ def consultar_release() -> str:
     return tool_payload(None, [release_evidence(row) for row in published_releases()])
 
 
+@tool(parse_docstring=True)
+def definir_termino_variante(termino: str) -> str:
+    """Define un tipo de variante o consecuencia según Sequence Ontology (SO).
+
+    Úsala cuando pregunten qué significa un término como missense_variant,
+    frameshift_variant, stop_gained, splice_donor_variant, intron_variant, SNV
+    o deletion. Devuelve la definición oficial y el término padre.
+
+    Args:
+        termino: Término en inglés (por ejemplo missense_variant, frameshift o nonsense) o su identificador SO.
+    """
+
+    terms, suggestions, version = lookup_term(termino)
+    notes = []
+    if not terms:
+        notes.append(
+            f"'{termino}' no es un término de variante de Sequence Ontology. "
+            + (f"Términos parecidos: {', '.join(suggestions)}. Si alguno corresponde, "
+               "vuelve a llamar con ese nombre." if suggestions
+               else "Usa el nombre en inglés, por ejemplo missense_variant.")
+        )
+    return tool_payload(
+        {"termino": termino},
+        [ontology_evidence(term, parent_definitions(term), version) for term in terms],
+        notes=notes,
+    )
+
+
 @tool
 def buscar_en_internet(consulta: str, limite: int = 3) -> str:
     """Busca literatura biomédica en PubMed.
@@ -453,6 +508,7 @@ TOOLS = [
     resumir_gen,
     listar_poblaciones,
     consultar_release,
+    definir_termino_variante,
     buscar_en_internet,
 ]
 TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}

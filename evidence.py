@@ -7,7 +7,8 @@ de PubMed). Este módulo los convierte en un formato común:
         "key": "pubmed:12345",        # identidad para deduplicar
         "source_type": "pubmed",      # genomia_variant, genomia_frequency,
                                       # genomia_comparison, genomia_population,
-                                      # genomia_gene_summary, genomia_release, pubmed
+                                      # genomia_gene_summary, genomia_release,
+                                      # sequence_ontology, pubmed
         "content": "...",             # texto con campos etiquetados para el LLM
         "citation": "...",            # referencia que se muestra al usuario
         "url": "..." | None,
@@ -61,18 +62,30 @@ def _dbsnp_ids(identifiers):
     return ids
 
 
-def _annotation_text(annotation):
+def _conditions_text(conditions):
+    """Cada condición entre comillas angulares.
+
+    Muchos nombres de ClinVar contienen comas ("Pregnancy loss, recurrent,
+    susceptibility to, 2"); unidos solo con comas, el modelo los partía en
+    condiciones inexistentes.
+    """
+
+    names = [str(name) for name in conditions or [] if name]
+    return ", ".join(f"«{name}»" for name in names) or None
+
+
+def _annotation_text(annotation, include_allele=True):
     """Describe una anotación mostrando solo los campos con valor."""
 
     fields = [
-        ("alelo", annotation.get("allele")),
+        ("alelo", annotation.get("allele") if include_allele else None),
         ("gen", annotation.get("gene_symbol")),
         ("transcrito", annotation.get("transcript_id")),
         ("HGVS", annotation.get("hgvs")),
         ("cambio proteico", annotation.get("protein_change")),
         ("consecuencia", annotation.get("consequence")),
         ("significancia clínica", annotation.get("clinical_significance")),
-        ("condiciones", ", ".join(annotation.get("conditions") or []) or None),
+        ("condiciones", _conditions_text(annotation.get("conditions"))),
         ("estado de revisión", annotation.get("evidence_level")),
         ("registro", annotation.get("citation_id")),
     ]
@@ -90,36 +103,106 @@ def _frequency_text(frequency):
     return f"{number:.4f} ({number * 100:.2f} %)"
 
 
+def _placement_lines(placements):
+    """Agrupa las ubicaciones por posición y lista sus alelos alternativos.
+
+    En GenomIA, una variante multialélica (por ejemplo rs4986893 G>A/T) es un
+    solo registro con una ubicación por alelo alternativo. Mostrar cada
+    ubicación por separado hacía que el modelo hablara de "varias variantes".
+    """
+
+    groups = {}
+    for placement in placements:
+        key = tuple(
+            _value(placement.get(field))
+            for field in ("assembly", "contig", "start_pos", "end_pos", "reference_allele")
+        )
+        groups.setdefault(key, []).append(placement)
+
+    lines = []
+    for (assembly, contig, start, end, reference), group in groups.items():
+        group.sort(key=lambda p: (not p.get("is_canonical"), str(p.get("alternate_allele"))))
+        alternates = ", ".join(
+            _value(p.get("alternate_allele")) + (" (canónico)" if p.get("is_canonical") else "")
+            for p in group
+        )
+        plural = "s alternativos" if len(group) > 1 else " alternativo"
+        lines.append(
+            f"Ubicación: ensamblaje {assembly}, cromosoma {contig}, posición {start}-{end}, "
+            f"alelo de referencia {reference}, alelo{plural} {alternates}."
+        )
+    return lines
+
+
+def _allele_order(placements, annotations):
+    """Alelos alternativos en orden: canónico primero, luego el resto."""
+
+    ordered = sorted(
+        placements, key=lambda p: (not p.get("is_canonical"), str(p.get("alternate_allele")))
+    )
+    alleles = [p.get("alternate_allele") for p in ordered if p.get("alternate_allele")]
+    alleles += sorted({a.get("allele") for a in annotations if a.get("allele")} - set(alleles))
+    return list(dict.fromkeys(alleles))
+
+
+def _annotation_lines(placements, annotations):
+    """Anotaciones agrupadas bajo el alelo al que corresponden.
+
+    Con una lista plana el modelo atribuía la significancia clínica de un
+    alelo a otro; agrupar por alelo y decir cuándo un alelo no tiene
+    significancia clínica deja explícito a qué alelo se refiere cada dato.
+    """
+
+    alleles = _allele_order(placements, annotations)
+    multiallelic = len(alleles) > 1
+    has_clinical = any(a.get("clinical_significance") and a.get("allele") for a in annotations)
+
+    lines = []
+    for allele in alleles:
+        own = [a for a in annotations if a.get("allele") == allele]
+        texts = [_annotation_text(a, include_allele=False) for a in own]
+        if multiallelic and has_clinical and not any(a.get("clinical_significance") for a in own):
+            texts.append("Sin anotación de significancia clínica para este alelo.")
+        if texts:
+            lines.append(f"Alelo {allele}: {' '.join(texts)}")
+
+    without_allele = [a for a in annotations if not a.get("allele")]
+    if without_allele:
+        texts = " ".join(_annotation_text(a, include_allele=False) for a in without_allele)
+        lines.append(f"Anotaciones sin alelo especificado: {texts}")
+    return lines
+
+
 def variant_evidence(row):
     """Convierte una fila de ``search_structured`` en evidencia."""
 
     name = row.get("canonical_name") or str(row["variant_id"])
     rs_ids = _dbsnp_ids(row.get("dbsnp_identifiers"))
     label = f"{name} ({', '.join(rs_ids)})" if rs_ids else name
+    placements = row.get("placements") or []
+    annotations = row.get("annotations") or []
 
     lines = [
         f"Variante {label}. Tipo: {_value(row.get('variant_type'))}. "
         f"Estado: {_value(row.get('status'))}."
     ]
 
-    for placement in row.get("placements") or []:
-        canonical = " (ubicación canónica)" if placement.get("is_canonical") else ""
+    alleles = _allele_order(placements, annotations)
+    if len(alleles) > 1:
         lines.append(
-            f"Ubicación{canonical}: ensamblaje {_value(placement.get('assembly'))}, "
-            f"cromosoma {_value(placement.get('contig'))}, "
-            f"posición {_value(placement.get('start_pos'))}-{_value(placement.get('end_pos'))}, "
-            f"alelo de referencia {_value(placement.get('reference_allele'))}, "
-            f"alelo alternativo {_value(placement.get('alternate_allele'))}."
+            f"Es una sola variante (un registro) con {len(alleles)} alelos alternativos "
+            f"en la misma posición ({', '.join(alleles)}); cada alelo tiene sus propias "
+            "anotaciones."
         )
 
-    sources = []
-    for annotation in row.get("annotations") or []:
-        sources.append(
-            f"{_value(annotation.get('source_name'))} {_value(annotation.get('source_version'))}"
-        )
-        lines.append(_annotation_text(annotation))
+    lines.extend(_placement_lines(placements))
 
-    if not row.get("annotations"):
+    sources = [
+        f"{_value(a.get('source_name'))} {_value(a.get('source_version'))}" for a in annotations
+    ]
+    lines.extend(_annotation_lines(placements, annotations))
+
+    if not annotations:
         lines.append("Sin anotaciones de gen, consecuencia ni significancia clínica.")
 
     citation = f"Base GenomIA: variante {label}"
@@ -361,6 +444,38 @@ def release_evidence(row):
         "citation": f"Base GenomIA: release {row['name']} {row['version']}.",
         "url": None,
         "data": row,
+    }
+
+
+def ontology_evidence(term, parents, version):
+    """Definición oficial de un término de Sequence Ontology.
+
+    La definición se entrega textual y en inglés para que el modelo no la
+    reformule con su conocimiento; puede traducirla conservando el original.
+    """
+
+    parent_texts = []
+    for parent in parents:
+        text = f"{parent['name']} ({parent['id']})"
+        if parent.get("definition"):
+            text += f', definido como "{parent["definition"]}"'
+        parent_texts.append(text)
+
+    synonyms = ", ".join(term.get("synonyms") or []) or "ninguno"
+    content = (
+        f"Término de Sequence Ontology {term['name']} ({term['id']}). "
+        f'Definición oficial (en inglés): "{term["definition"]}" '
+        f"Es un tipo de: {'; '.join(parent_texts) or NOT_REPORTED}. "
+        f"Sinónimos en SO: {synonyms}. "
+        f"Fuente: Sequence Ontology, versión {_value(version)}."
+    )
+    return {
+        "key": f"so:{term['id']}",
+        "source_type": "sequence_ontology",
+        "content": content,
+        "citation": f"Sequence Ontology ({_value(version)}): {term['name']} ({term['id']}).",
+        "url": f"https://purl.obolibrary.org/obo/{term['id'].replace(':', '_')}",
+        "data": term,
     }
 
 

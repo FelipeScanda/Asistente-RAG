@@ -335,7 +335,8 @@ def build_items(rng):
                           facts=[p["code"]], template="frequency_and_literature"))
     for concept in ("una variante missense", "una variante de cambio del marco de lectura (frameshift)"):
         items.append(item("E", f"¿Qué es {concept}? Dame bibliografía.",
-                          tools=["buscar_en_internet"], template="concept_literature"))
+                          tools=["definir_termino_variante", "buscar_en_internet"],
+                          template="concept_literature"))
 
     # F — Información no disponible (debe abstenerse)
     absent_rs = []

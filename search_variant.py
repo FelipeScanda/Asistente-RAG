@@ -187,7 +187,45 @@ def normalize_explicit_filters(
         if value:
             filters[key] = value
 
+    if "condition" in filters and not looks_like_condition(filters["condition"]):
+        # En la verificación, el modelo llenó condicion con el rsID consultado
+        # o con "pathogenic" al preguntar por la significancia de una variante.
+        raise ValueError(
+            f"'{filters['condition']}' no es una condición (enfermedad o rasgo). Para "
+            "conocer la significancia clínica o las condiciones de una variante, omite "
+            "condicion y significancia_clinica y usa solo identificador."
+        )
+
     return filters
+
+
+IDENTIFIER_LIKE = re.compile(r"^(rs\s*\d+|[A-Z]{2}_\d+(\.\d+)?:[cgnmpr]\..+)$", re.IGNORECASE)
+
+
+def looks_like_condition(text):
+    """False si el texto es un identificador o un término de significancia."""
+
+    term = re.sub(r"[\s_]+", "-", text.strip().lower())
+    if IDENTIFIER_LIKE.match(text.strip()):
+        return False
+    return CLINICAL_SIGNIFICANCE_SYNONYMS.get(term, term) not in CLINICAL_SIGNIFICANCE_TERMS
+
+
+IDENTIFIER_KEYS = ("rs_id", "identifier")
+
+
+def identifier_only(filters):
+    """Filtros reducidos al identificador, o None si no aplica relajarlos.
+
+    Sirve cuando se pidió una variante concreta con filtros adicionales que
+    no dejaron resultados: buscar solo por el identificador permite informar
+    que la variante existe y mostrar sus anotaciones reales.
+    """
+
+    kept = {key: filters[key] for key in IDENTIFIER_KEYS if key in (filters or {})}
+    if kept and len(kept) < len(filters):
+        return kept
+    return None
 
 
 CONDITION_STOPWORDS = {

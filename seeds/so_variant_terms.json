@@ -1,0 +1,4659 @@
+{
+ "source": "Sequence Ontology",
+ "source_url": "https://raw.githubusercontent.com/The-Sequence-Ontology/SO-Ontologies/master/Ontology_Files/so.obo",
+ "data_version": "2026-08-07",
+ "roots": [
+  {
+   "id": "SO:0001060",
+   "name": "sequence_variant"
+  },
+  {
+   "id": "SO:0001059",
+   "name": "sequence_alteration"
+  }
+ ],
+ "terms": [
+  {
+   "id": "SO:0000159",
+   "name": "deletion",
+   "definition": "The point at which one or more contiguous nucleotides were excised.",
+   "parents": [
+    {
+     "id": "SO:0001059",
+     "name": "sequence_alteration"
+    },
+    {
+     "id": "SO:0001411",
+     "name": "biological_region"
+    }
+   ],
+   "synonyms": [
+    "deleted_sequence",
+    "nucleotide deletion",
+    "nucleotide_deletion"
+   ]
+  },
+  {
+   "id": "SO:0000199",
+   "name": "translocation",
+   "definition": "A region of nucleotide sequence that has translocated to a new position. The observed adjacency of two previously separated regions.",
+   "parents": [
+    {
+     "id": "SO:0001785",
+     "name": "structural_alteration"
+    }
+   ],
+   "synonyms": [
+    "transchr",
+    "translocated sequence"
+   ]
+  },
+  {
+   "id": "SO:0000207",
+   "name": "simple_sequence_length_variation",
+   "definition": "SSLP are a kind of sequence alteration where the number of repeated sequences in intergenic regions may differ.",
+   "parents": [
+    {
+     "id": "SO:0000248",
+     "name": "sequence_length_alteration"
+    }
+   ],
+   "synonyms": [
+    "simple sequence length polymorphism",
+    "simple sequence length variation",
+    "SSLP"
+   ]
+  },
+  {
+   "id": "SO:0000248",
+   "name": "sequence_length_alteration",
+   "definition": "A kind of kind of sequence alteration where the copies of a region present varies across a population.",
+   "parents": [
+    {
+     "id": "SO:0001059",
+     "name": "sequence_alteration"
+    }
+   ],
+   "synonyms": [
+    "sequence length alteration"
+   ]
+  },
+  {
+   "id": "SO:0000667",
+   "name": "insertion",
+   "definition": "The sequence of one or more nucleotides added between two adjacent nucleotides in the sequence.",
+   "parents": [
+    {
+     "id": "SO:0001059",
+     "name": "sequence_alteration"
+    },
+    {
+     "id": "SO:0001411",
+     "name": "biological_region"
+    }
+   ],
+   "synonyms": [
+    "insertion",
+    "nucleotide insertion",
+    "nucleotide_insertion"
+   ]
+  },
+  {
+   "id": "SO:0000686",
+   "name": "translocation_element",
+   "definition": "A chromosomal translocation whereby the chromosomes carrying non-homologous centromeres may be recovered independently. These chromosomes are described as translocation elements. This occurs for some translocations, particularly but not exclusively, reciprocal translocations.",
+   "parents": [
+    {
+     "id": "SO:1000044",
+     "name": "chromosomal_translocation"
+    }
+   ],
+   "synonyms": [
+    "translocation element"
+   ]
+  },
+  {
+   "id": "SO:0000694",
+   "name": "SNP",
+   "definition": "SNPs are single base pair positions in genomic DNA at which different sequence alternatives exist in normal individuals in some population(s), wherein the least frequent variant has an abundance of 1% or greater.",
+   "parents": [
+    {
+     "id": "SO:0001483",
+     "name": "SNV"
+    }
+   ],
+   "synonyms": [
+    "single nucleotide polymorphism"
+   ]
+  },
+  {
+   "id": "SO:0001013",
+   "name": "MNP",
+   "definition": "A multiple nucleotide polymorphism with alleles of common length > 1, for example AAA/TTT.",
+   "parents": [
+    {
+     "id": "SO:0002007",
+     "name": "MNV"
+    }
+   ],
+   "synonyms": [
+    "multiple nucleotide polymorphism"
+   ]
+  },
+  {
+   "id": "SO:0001017",
+   "name": "silent_mutation",
+   "definition": "A sequence variant that does not affect protein function. Silent mutations may occur in genic ( CDS, UTR, intron etc) and intergenic regions. Silent mutations may have affects on processes such as splicing and regulation.",
+   "parents": [
+    {
+     "id": "SO:0001878",
+     "name": "feature_variant"
+    }
+   ],
+   "synonyms": [
+    "silent mutation"
+   ]
+  },
+  {
+   "id": "SO:0001019",
+   "name": "copy_number_variation",
+   "definition": "A variation that increases or decreases the copy number of a given region.",
+   "parents": [
+    {
+     "id": "SO:0000248",
+     "name": "sequence_length_alteration"
+    }
+   ],
+   "synonyms": [
+    "CNP",
+    "CNV",
+    "copy number polymorphism",
+    "copy number variation"
+   ]
+  },
+  {
+   "id": "SO:0001059",
+   "name": "sequence_alteration",
+   "definition": "A sequence_alteration is a sequence_feature whose extent is the deviation from another sequence.",
+   "parents": [
+    {
+     "id": "SO:0002072",
+     "name": "sequence_comparison"
+    }
+   ],
+   "synonyms": [
+    "INSDC_feature:variation",
+    "INSDC_note:sequence_alteration",
+    "sequence alteration",
+    "sequence variation"
+   ]
+  },
+  {
+   "id": "SO:0001060",
+   "name": "sequence_variant",
+   "definition": "A sequence_variant is a non exact copy of a sequence_feature or genome exhibiting one or more sequence_alteration.",
+   "parents": [],
+   "synonyms": [
+    "sequence variant"
+   ]
+  },
+  {
+   "id": "SO:0001218",
+   "name": "transgenic_insertion",
+   "definition": "An insertion that derives from another organism, via the use of recombinant DNA technology.",
+   "parents": [
+    {
+     "id": "SO:0000667",
+     "name": "insertion"
+    }
+   ],
+   "synonyms": [
+    "transgenic insertion"
+   ]
+  },
+  {
+   "id": "SO:0001483",
+   "name": "SNV",
+   "definition": "SNVs are single nucleotide positions in genomic DNA at which different sequence alternatives exist.",
+   "parents": [
+    {
+     "id": "SO:1000002",
+     "name": "substitution"
+    }
+   ],
+   "synonyms": [
+    "single nucleotide variant"
+   ]
+  },
+  {
+   "id": "SO:0001536",
+   "name": "functional_effect_variant",
+   "definition": "A variant whereby the effect is evaluated with respect to a reference.",
+   "parents": [
+    {
+     "id": "SO:0001060",
+     "name": "sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "functional effect variant",
+    "functional variant"
+   ]
+  },
+  {
+   "id": "SO:0001537",
+   "name": "structural_variant",
+   "definition": "A sequence variant that changes one or more structural features.",
+   "parents": [
+    {
+     "id": "SO:0001060",
+     "name": "sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "structural variant"
+   ]
+  },
+  {
+   "id": "SO:0001538",
+   "name": "transcript_function_variant",
+   "definition": "A sequence variant which alters the functioning of a transcript with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "transcript function variant"
+   ]
+  },
+  {
+   "id": "SO:0001539",
+   "name": "translational_product_function_variant",
+   "definition": "A sequence variant that affects the functioning of a translational product with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "translational product variant"
+   ]
+  },
+  {
+   "id": "SO:0001540",
+   "name": "level_of_transcript_variant",
+   "definition": "A sequence variant which alters the level of a transcript.",
+   "parents": [
+    {
+     "id": "SO:0001538",
+     "name": "transcript_function_variant"
+    }
+   ],
+   "synonyms": [
+    "level of transcript variant"
+   ]
+  },
+  {
+   "id": "SO:0001541",
+   "name": "decreased_transcript_level_variant",
+   "definition": "A sequence variant that decreases the level of mature, spliced and processed RNA with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001540",
+     "name": "level_of_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "decreased transcript level",
+    "decreased transcript level variant",
+    "decreased transcription"
+   ]
+  },
+  {
+   "id": "SO:0001542",
+   "name": "increased_transcript_level_variant",
+   "definition": "A sequence variant that increases the level of mature, spliced and processed RNA with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001540",
+     "name": "level_of_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "increased transcript level variant"
+   ]
+  },
+  {
+   "id": "SO:0001543",
+   "name": "transcript_processing_variant",
+   "definition": "A sequence variant that affects the post transcriptional processing of a transcript with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001538",
+     "name": "transcript_function_variant"
+    }
+   ],
+   "synonyms": [
+    "transcript processing variant"
+   ]
+  },
+  {
+   "id": "SO:0001544",
+   "name": "editing_variant",
+   "definition": "A transcript processing variant whereby the process of editing is disrupted with respect to the reference.",
+   "parents": [
+    {
+     "id": "SO:0001543",
+     "name": "transcript_processing_variant"
+    }
+   ],
+   "synonyms": [
+    "editing variant"
+   ]
+  },
+  {
+   "id": "SO:0001545",
+   "name": "polyadenylation_variant",
+   "definition": "A sequence variant that changes polyadenylation with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001543",
+     "name": "transcript_processing_variant"
+    }
+   ],
+   "synonyms": [
+    "polyadenylation variant"
+   ]
+  },
+  {
+   "id": "SO:0001546",
+   "name": "transcript_stability_variant",
+   "definition": "A variant that changes the stability of a transcript with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001538",
+     "name": "transcript_function_variant"
+    }
+   ],
+   "synonyms": [
+    "transcript stability variant"
+   ]
+  },
+  {
+   "id": "SO:0001547",
+   "name": "decreased_transcript_stability_variant",
+   "definition": "A sequence variant that decreases transcript stability with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001546",
+     "name": "transcript_stability_variant"
+    }
+   ],
+   "synonyms": [
+    "decrease transcript stability variant"
+   ]
+  },
+  {
+   "id": "SO:0001548",
+   "name": "increased_transcript_stability_variant",
+   "definition": "A sequence variant that increases transcript stability with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001546",
+     "name": "transcript_stability_variant"
+    }
+   ],
+   "synonyms": [
+    "increased transcript stability variant"
+   ]
+  },
+  {
+   "id": "SO:0001549",
+   "name": "transcription_variant",
+   "definition": "A variant that changes alters the transcription of a transcript with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001538",
+     "name": "transcript_function_variant"
+    }
+   ],
+   "synonyms": [
+    "transcription variant"
+   ]
+  },
+  {
+   "id": "SO:0001550",
+   "name": "rate_of_transcription_variant",
+   "definition": "A sequence variant that changes the rate of transcription with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001549",
+     "name": "transcription_variant"
+    }
+   ],
+   "synonyms": [
+    "rate of transcription variant"
+   ]
+  },
+  {
+   "id": "SO:0001551",
+   "name": "increased_transcription_rate_variant",
+   "definition": "A sequence variant that increases the rate of transcription with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001550",
+     "name": "rate_of_transcription_variant"
+    }
+   ],
+   "synonyms": [
+    "increased transcription rate variant"
+   ]
+  },
+  {
+   "id": "SO:0001552",
+   "name": "decreased_transcription_rate_variant",
+   "definition": "A sequence variant that decreases the rate of transcription with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001550",
+     "name": "rate_of_transcription_variant"
+    }
+   ],
+   "synonyms": [
+    "decreased transcription rate variant"
+   ]
+  },
+  {
+   "id": "SO:0001553",
+   "name": "translational_product_level_variant",
+   "definition": "A functional variant that changes the translational product level with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001539",
+     "name": "translational_product_function_variant"
+    }
+   ],
+   "synonyms": [
+    "translational product level variant"
+   ]
+  },
+  {
+   "id": "SO:0001554",
+   "name": "polypeptide_function_variant",
+   "definition": "A sequence variant which changes polypeptide functioning with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001539",
+     "name": "translational_product_function_variant"
+    }
+   ],
+   "synonyms": [
+    "polypeptide function variant"
+   ]
+  },
+  {
+   "id": "SO:0001555",
+   "name": "decreased_translational_product_level",
+   "definition": "A sequence variant which decreases the translational product level with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001553",
+     "name": "translational_product_level_variant"
+    }
+   ],
+   "synonyms": [
+    "decrease translational product level"
+   ]
+  },
+  {
+   "id": "SO:0001556",
+   "name": "increased_translational_product_level",
+   "definition": "A sequence variant which increases the translational product level with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001553",
+     "name": "translational_product_level_variant"
+    }
+   ],
+   "synonyms": [
+    "increase translational product level"
+   ]
+  },
+  {
+   "id": "SO:0001557",
+   "name": "polypeptide_gain_of_function_variant",
+   "definition": "A sequence variant which causes gain of polypeptide function with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001554",
+     "name": "polypeptide_function_variant"
+    }
+   ],
+   "synonyms": [
+    "polypeptide gain of function variant"
+   ]
+  },
+  {
+   "id": "SO:0001558",
+   "name": "polypeptide_localization_variant",
+   "definition": "A sequence variant which changes the localization of a polypeptide with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001554",
+     "name": "polypeptide_function_variant"
+    }
+   ],
+   "synonyms": [
+    "polypeptide localization variant"
+   ]
+  },
+  {
+   "id": "SO:0001559",
+   "name": "polypeptide_loss_of_function_variant",
+   "definition": "A sequence variant that causes the loss of a polypeptide function with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001554",
+     "name": "polypeptide_function_variant"
+    }
+   ],
+   "synonyms": [
+    "polypeptide loss of function variant"
+   ]
+  },
+  {
+   "id": "SO:0001560",
+   "name": "inactive_ligand_binding_site",
+   "definition": "A sequence variant that causes the inactivation of a ligand binding site with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001559",
+     "name": "polypeptide_loss_of_function_variant"
+    }
+   ],
+   "synonyms": [
+    "inactive ligand binding site"
+   ]
+  },
+  {
+   "id": "SO:0001561",
+   "name": "polypeptide_partial_loss_of_function",
+   "definition": "A sequence variant that causes some but not all loss of polypeptide function with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001559",
+     "name": "polypeptide_loss_of_function_variant"
+    }
+   ],
+   "synonyms": [
+    "polypeptide partial loss of function"
+   ]
+  },
+  {
+   "id": "SO:0001562",
+   "name": "polypeptide_post_translational_processing_variant",
+   "definition": "A sequence variant that causes a change in post translational processing of the peptide with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001554",
+     "name": "polypeptide_function_variant"
+    }
+   ],
+   "synonyms": [
+    "polypeptide post translational processing variant"
+   ]
+  },
+  {
+   "id": "SO:0001563",
+   "name": "copy_number_change",
+   "definition": "A sequence variant where copies of a feature (CNV) are either increased or decreased.",
+   "parents": [
+    {
+     "id": "SO:0002160",
+     "name": "sequence_length_variant"
+    }
+   ],
+   "synonyms": [
+    "copy number change"
+   ]
+  },
+  {
+   "id": "SO:0001564",
+   "name": "gene_variant",
+   "definition": "A sequence variant where the structure of the gene is changed.",
+   "parents": [
+    {
+     "id": "SO:0001878",
+     "name": "feature_variant"
+    }
+   ],
+   "synonyms": [
+    "gene structure variant"
+   ]
+  },
+  {
+   "id": "SO:0001565",
+   "name": "gene_fusion",
+   "definition": "A sequence variant whereby a two genes have become joined.",
+   "parents": [
+    {
+     "id": "SO:0001564",
+     "name": "gene_variant"
+    },
+    {
+     "id": "SO:0001882",
+     "name": "feature_fusion"
+    }
+   ],
+   "synonyms": [
+    "gene fusion"
+   ]
+  },
+  {
+   "id": "SO:0001566",
+   "name": "regulatory_region_variant",
+   "definition": "A sequence variant located within a regulatory region.",
+   "parents": [
+    {
+     "id": "SO:0001878",
+     "name": "feature_variant"
+    }
+   ],
+   "synonyms": [
+    "regulatory region variant",
+    "regulatory_region_"
+   ]
+  },
+  {
+   "id": "SO:0001567",
+   "name": "stop_retained_variant",
+   "definition": "A sequence variant where at least one base in the terminator codon is changed, but the terminator remains.",
+   "parents": [
+    {
+     "id": "SO:0001590",
+     "name": "terminator_codon_variant"
+    },
+    {
+     "id": "SO:0001819",
+     "name": "synonymous_variant"
+    }
+   ],
+   "synonyms": [
+    "stop retained variant"
+   ]
+  },
+  {
+   "id": "SO:0001568",
+   "name": "splicing_variant",
+   "definition": "A sequence variant that changes the process of splicing.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "splicing variant"
+   ]
+  },
+  {
+   "id": "SO:0001569",
+   "name": "cryptic_splice_site_variant",
+   "definition": "A sequence variant causing a new (functional) splice site.",
+   "parents": [
+    {
+     "id": "SO:0001568",
+     "name": "splicing_variant"
+    }
+   ],
+   "synonyms": [
+    "cryptic splice site",
+    "cryptic splice site activation"
+   ]
+  },
+  {
+   "id": "SO:0001570",
+   "name": "cryptic_splice_acceptor",
+   "definition": "A sequence variant whereby a new splice site is created due to the activation of a new acceptor.",
+   "parents": [
+    {
+     "id": "SO:0001569",
+     "name": "cryptic_splice_site_variant"
+    }
+   ],
+   "synonyms": [
+    "activated cryptic splice acceptor",
+    "cryptic splice acceptor"
+   ]
+  },
+  {
+   "id": "SO:0001571",
+   "name": "cryptic_splice_donor",
+   "definition": "A sequence variant whereby a new splice site is created due to the activation of a new donor.",
+   "parents": [
+    {
+     "id": "SO:0001569",
+     "name": "cryptic_splice_site_variant"
+    }
+   ],
+   "synonyms": [
+    "activated cryptic splice donor",
+    "cryptic splice donor"
+   ]
+  },
+  {
+   "id": "SO:0001572",
+   "name": "exon_loss_variant",
+   "definition": "A sequence variant whereby an exon is lost from the transcript.",
+   "parents": [
+    {
+     "id": "SO:0001568",
+     "name": "splicing_variant"
+    }
+   ],
+   "synonyms": [
+    "exon loss",
+    "skipped exon"
+   ]
+  },
+  {
+   "id": "SO:0001573",
+   "name": "intron_gain_variant",
+   "definition": "A sequence variant whereby an intron is gained by the processed transcript; usually a result of an alteration of the donor or acceptor.",
+   "parents": [
+    {
+     "id": "SO:0001568",
+     "name": "splicing_variant"
+    }
+   ],
+   "synonyms": [
+    "included intron",
+    "intron gain",
+    "intron gain variant",
+    "retained intron"
+   ]
+  },
+  {
+   "id": "SO:0001574",
+   "name": "splice_acceptor_variant",
+   "definition": "A splice variant that changes the 2 base region at the 3' end of an intron.",
+   "parents": [
+    {
+     "id": "SO:0001629",
+     "name": "splice_site_variant"
+    }
+   ],
+   "synonyms": [
+    "splice acceptor variant"
+   ]
+  },
+  {
+   "id": "SO:0001575",
+   "name": "splice_donor_variant",
+   "definition": "A splice variant that changes the 2 base pair region at the 5' end of an intron.",
+   "parents": [
+    {
+     "id": "SO:0001629",
+     "name": "splice_site_variant"
+    }
+   ],
+   "synonyms": [
+    "splice donor variant"
+   ]
+  },
+  {
+   "id": "SO:0001576",
+   "name": "transcript_variant",
+   "definition": "A sequence variant that changes the structure of the transcript.",
+   "parents": [
+    {
+     "id": "SO:0001564",
+     "name": "gene_variant"
+    }
+   ],
+   "synonyms": [
+    "transcript variant"
+   ]
+  },
+  {
+   "id": "SO:0001577",
+   "name": "complex_transcript_variant",
+   "definition": "A transcript variant with a complex INDEL- Insertion or deletion that spans an exon/intron border or a coding sequence/UTR border.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "complex change in transcript",
+    "complex transcript variant",
+    "complex_indel"
+   ]
+  },
+  {
+   "id": "SO:0001578",
+   "name": "stop_lost",
+   "definition": "A sequence variant where at least one base of the terminator codon (stop) is changed, resulting in an elongated transcript.",
+   "parents": [
+    {
+     "id": "SO:0001590",
+     "name": "terminator_codon_variant"
+    },
+    {
+     "id": "SO:0001907",
+     "name": "feature_elongation"
+    },
+    {
+     "id": "SO:0001992",
+     "name": "nonsynonymous_variant"
+    }
+   ],
+   "synonyms": [
+    "stop codon lost",
+    "stop lost"
+   ]
+  },
+  {
+   "id": "SO:0001580",
+   "name": "coding_sequence_variant",
+   "definition": "A sequence variant that changes the coding sequence.",
+   "parents": [
+    {
+     "id": "SO:0001791",
+     "name": "exon_variant"
+    },
+    {
+     "id": "SO:0001968",
+     "name": "coding_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "coding sequence variant",
+    "coding variant",
+    "codon variant",
+    "codon_variant"
+   ]
+  },
+  {
+   "id": "SO:0001582",
+   "name": "initiator_codon_variant",
+   "definition": "A codon variant that changes at least one base of the first codon of a transcript.",
+   "parents": [
+    {
+     "id": "SO:0001580",
+     "name": "coding_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "initiatior codon variant",
+    "initiator codon change"
+   ]
+  },
+  {
+   "id": "SO:0001583",
+   "name": "missense_variant",
+   "definition": "A sequence variant, that changes one or more bases, resulting in a different amino acid sequence but where the length is preserved.",
+   "parents": [
+    {
+     "id": "SO:0001992",
+     "name": "nonsynonymous_variant"
+    }
+   ],
+   "synonyms": [
+    "missense",
+    "missense codon"
+   ]
+  },
+  {
+   "id": "SO:0001585",
+   "name": "conservative_missense_variant",
+   "definition": "A sequence variant whereby at least one base of a codon is changed resulting in a codon that encodes for a different but similar amino acid. These variants may or may not be deleterious.",
+   "parents": [
+    {
+     "id": "SO:0001583",
+     "name": "missense_variant"
+    }
+   ],
+   "synonyms": [
+    "conservative missense codon",
+    "conservative missense variant",
+    "neutral missense codon",
+    "quiet missense codon"
+   ]
+  },
+  {
+   "id": "SO:0001586",
+   "name": "non_conservative_missense_variant",
+   "definition": "A sequence variant whereby at least one base of a codon is changed resulting in a codon that encodes for an amino acid with different biochemical properties.",
+   "parents": [
+    {
+     "id": "SO:0001583",
+     "name": "missense_variant"
+    }
+   ],
+   "synonyms": [
+    "non conservative missense codon",
+    "non conservative missense variant"
+   ]
+  },
+  {
+   "id": "SO:0001587",
+   "name": "stop_gained",
+   "definition": "A sequence variant whereby at least one base of a codon is changed, resulting in a premature stop codon, leading to a shortened polypeptide.",
+   "parents": [
+    {
+     "id": "SO:0001906",
+     "name": "feature_truncation"
+    },
+    {
+     "id": "SO:0001992",
+     "name": "nonsynonymous_variant"
+    }
+   ],
+   "synonyms": [
+    "nonsense",
+    "nonsense codon",
+    "stop codon gained",
+    "stop gained"
+   ]
+  },
+  {
+   "id": "SO:0001589",
+   "name": "frameshift_variant",
+   "definition": "A sequence variant which causes a disruption of the translational reading frame, because the number of nucleotides inserted or deleted is not a multiple of three.",
+   "parents": [
+    {
+     "id": "SO:0001818",
+     "name": "protein_altering_variant"
+    }
+   ],
+   "synonyms": [
+    "frameshift variant",
+    "frameshift_",
+    "frameshift_coding"
+   ]
+  },
+  {
+   "id": "SO:0001590",
+   "name": "terminator_codon_variant",
+   "definition": "A sequence variant whereby at least one of the bases in the terminator codon is changed.",
+   "parents": [
+    {
+     "id": "SO:0001580",
+     "name": "coding_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "terminal codon variant",
+    "terminal_codon_variant",
+    "terminator codon variant"
+   ]
+  },
+  {
+   "id": "SO:0001591",
+   "name": "frame_restoring_variant",
+   "definition": "A sequence variant that reverts the sequence of a previous frameshift mutation back to the initial frame.",
+   "parents": [
+    {
+     "id": "SO:0001589",
+     "name": "frameshift_variant"
+    }
+   ],
+   "synonyms": [
+    "frame restoring variant"
+   ]
+  },
+  {
+   "id": "SO:0001592",
+   "name": "minus_1_frameshift_variant",
+   "definition": "A sequence variant which causes a disruption of the translational reading frame, by shifting one base ahead.",
+   "parents": [
+    {
+     "id": "SO:0001589",
+     "name": "frameshift_variant"
+    }
+   ],
+   "synonyms": [
+    "-1 frameshift variant",
+    "minus 1 frameshift variant"
+   ]
+  },
+  {
+   "id": "SO:0001593",
+   "name": "minus_2_frameshift_variant",
+   "definition": "A sequence variant which causes a disruption of the translational reading frame, by shifting two bases forward.",
+   "parents": [
+    {
+     "id": "SO:0001589",
+     "name": "frameshift_variant"
+    }
+   ],
+   "synonyms": [
+    "-2 frameshift variant",
+    "minus 2 frameshift variant"
+   ]
+  },
+  {
+   "id": "SO:0001594",
+   "name": "plus_1_frameshift_variant",
+   "definition": "A sequence variant which causes a disruption of the translational reading frame, by shifting one base backward.",
+   "parents": [
+    {
+     "id": "SO:0001589",
+     "name": "frameshift_variant"
+    }
+   ],
+   "synonyms": [
+    "+1 frameshift variant",
+    "plus 1 frameshift variant"
+   ]
+  },
+  {
+   "id": "SO:0001595",
+   "name": "plus_2_frameshift_variant",
+   "definition": "A sequence variant which causes a disruption of the translational reading frame, by shifting two bases backward.",
+   "parents": [
+    {
+     "id": "SO:0001589",
+     "name": "frameshift_variant"
+    }
+   ],
+   "synonyms": [
+    "+2 frameshift variant",
+    "plus 2 frameshift variant"
+   ]
+  },
+  {
+   "id": "SO:0001596",
+   "name": "transcript_secondary_structure_variant",
+   "definition": "A sequence variant within a transcript that changes the secondary structure of the RNA product.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "transcript secondary structure variant"
+   ]
+  },
+  {
+   "id": "SO:0001597",
+   "name": "compensatory_transcript_secondary_structure_variant",
+   "definition": "A secondary structure variant that compensate for the change made by a previous variant.",
+   "parents": [
+    {
+     "id": "SO:0001596",
+     "name": "transcript_secondary_structure_variant"
+    }
+   ],
+   "synonyms": [
+    "compensatory transcript secondary structure variant"
+   ]
+  },
+  {
+   "id": "SO:0001598",
+   "name": "translational_product_structure_variant",
+   "definition": "A sequence variant within the transcript that changes the structure of the translational product.",
+   "parents": [
+    {
+     "id": "SO:0001564",
+     "name": "gene_variant"
+    }
+   ],
+   "synonyms": [
+    "translational product structure variant"
+   ]
+  },
+  {
+   "id": "SO:0001599",
+   "name": "3D_polypeptide_structure_variant",
+   "definition": "A sequence variant that changes the resulting polypeptide structure.",
+   "parents": [
+    {
+     "id": "SO:0001539",
+     "name": "translational_product_function_variant"
+    }
+   ],
+   "synonyms": [
+    "3D polypeptide structure variant"
+   ]
+  },
+  {
+   "id": "SO:0001600",
+   "name": "complex_3D_structural_variant",
+   "definition": "A sequence variant that changes the resulting polypeptide structure.",
+   "parents": [
+    {
+     "id": "SO:0001599",
+     "name": "3D_polypeptide_structure_variant"
+    }
+   ],
+   "synonyms": [
+    "complex 3D structural variant"
+   ]
+  },
+  {
+   "id": "SO:0001601",
+   "name": "conformational_change_variant",
+   "definition": "A sequence variant in the CDS region that causes a conformational change in the resulting polypeptide sequence.",
+   "parents": [
+    {
+     "id": "SO:0001599",
+     "name": "3D_polypeptide_structure_variant"
+    }
+   ],
+   "synonyms": [
+    "conformational change variant"
+   ]
+  },
+  {
+   "id": "SO:0001602",
+   "name": "complex_change_of_translational_product_variant",
+   "definition": "A variant that changes the translational product with respect to the reference.",
+   "parents": [
+    {
+     "id": "SO:0001539",
+     "name": "translational_product_function_variant"
+    }
+   ],
+   "synonyms": [
+    "complex change of translational product variant"
+   ]
+  },
+  {
+   "id": "SO:0001603",
+   "name": "polypeptide_sequence_variant",
+   "definition": "A sequence variant with in the CDS that causes a change in the resulting polypeptide sequence.",
+   "parents": [
+    {
+     "id": "SO:0001598",
+     "name": "translational_product_structure_variant"
+    }
+   ],
+   "synonyms": [
+    "polypeptide sequence variant"
+   ]
+  },
+  {
+   "id": "SO:0001604",
+   "name": "amino_acid_deletion",
+   "definition": "A sequence variant within a CDS resulting in the loss of an amino acid from the resulting polypeptide.",
+   "parents": [
+    {
+     "id": "SO:0001603",
+     "name": "polypeptide_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "amino acid deletion"
+   ]
+  },
+  {
+   "id": "SO:0001605",
+   "name": "amino_acid_insertion",
+   "definition": "A sequence variant within a CDS resulting in the gain of an amino acid to the resulting polypeptide.",
+   "parents": [
+    {
+     "id": "SO:0001603",
+     "name": "polypeptide_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "amino acid insertion"
+   ]
+  },
+  {
+   "id": "SO:0001606",
+   "name": "amino_acid_substitution",
+   "definition": "A sequence variant of a codon resulting in the substitution of one amino acid for another in the resulting polypeptide.",
+   "parents": [
+    {
+     "id": "SO:0001603",
+     "name": "polypeptide_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "amino acid substitution"
+   ]
+  },
+  {
+   "id": "SO:0001607",
+   "name": "conservative_amino_acid_substitution",
+   "definition": "A sequence variant of a codon causing the substitution of a similar amino acid for another in the resulting polypeptide.",
+   "parents": [
+    {
+     "id": "SO:0001606",
+     "name": "amino_acid_substitution"
+    }
+   ],
+   "synonyms": [
+    "conservative amino acid substitution"
+   ]
+  },
+  {
+   "id": "SO:0001608",
+   "name": "non_conservative_amino_acid_substitution",
+   "definition": "A sequence variant of a codon causing the substitution of a non conservative amino acid for another in the resulting polypeptide.",
+   "parents": [
+    {
+     "id": "SO:0001606",
+     "name": "amino_acid_substitution"
+    }
+   ],
+   "synonyms": [
+    "non conservative amino acid substitution"
+   ]
+  },
+  {
+   "id": "SO:0001609",
+   "name": "elongated_polypeptide",
+   "definition": "An elongation of a polypeptide sequence deriving from a sequence variant extending the CDS.",
+   "parents": [
+    {
+     "id": "SO:0001603",
+     "name": "polypeptide_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "elongated polypeptide"
+   ]
+  },
+  {
+   "id": "SO:0001610",
+   "name": "elongated_polypeptide_C_terminal",
+   "definition": "An elongation of a polypeptide sequence at the C terminus deriving from a sequence variant extending the CDS.",
+   "parents": [
+    {
+     "id": "SO:0001609",
+     "name": "elongated_polypeptide"
+    }
+   ],
+   "synonyms": [
+    "elongated polypeptide C terminal"
+   ]
+  },
+  {
+   "id": "SO:0001611",
+   "name": "elongated_polypeptide_N_terminal",
+   "definition": "An elongation of a polypeptide sequence at the N terminus deriving from a sequence variant extending the CDS.",
+   "parents": [
+    {
+     "id": "SO:0001609",
+     "name": "elongated_polypeptide"
+    }
+   ],
+   "synonyms": [
+    "elongated polypeptide N terminal"
+   ]
+  },
+  {
+   "id": "SO:0001612",
+   "name": "elongated_in_frame_polypeptide_C_terminal",
+   "definition": "A sequence variant with in the CDS that causes in frame elongation of the resulting polypeptide sequence at the C terminus.",
+   "parents": [
+    {
+     "id": "SO:0001610",
+     "name": "elongated_polypeptide_C_terminal"
+    }
+   ],
+   "synonyms": [
+    "elongated in frame polypeptide C terminal"
+   ]
+  },
+  {
+   "id": "SO:0001613",
+   "name": "elongated_out_of_frame_polypeptide_C_terminal",
+   "definition": "A sequence variant with in the CDS that causes out of frame elongation of the resulting polypeptide sequence at the C terminus.",
+   "parents": [
+    {
+     "id": "SO:0001610",
+     "name": "elongated_polypeptide_C_terminal"
+    }
+   ],
+   "synonyms": [
+    "elongated polypeptide out of frame C terminal"
+   ]
+  },
+  {
+   "id": "SO:0001614",
+   "name": "elongated_in_frame_polypeptide_N_terminal_elongation",
+   "definition": "A sequence variant with in the CDS that causes in frame elongation of the resulting polypeptide sequence at the N terminus.",
+   "parents": [
+    {
+     "id": "SO:0001611",
+     "name": "elongated_polypeptide_N_terminal"
+    }
+   ],
+   "synonyms": [
+    "elongated in frame polypeptide N terminal"
+   ]
+  },
+  {
+   "id": "SO:0001615",
+   "name": "elongated_out_of_frame_polypeptide_N_terminal",
+   "definition": "A sequence variant with in the CDS that causes out of frame elongation of the resulting polypeptide sequence at the N terminus.",
+   "parents": [
+    {
+     "id": "SO:0001611",
+     "name": "elongated_polypeptide_N_terminal"
+    }
+   ],
+   "synonyms": [
+    "elongated out of frame N terminal"
+   ]
+  },
+  {
+   "id": "SO:0001616",
+   "name": "polypeptide_fusion",
+   "definition": "A sequence variant that causes a fusion of two polypeptide sequences.",
+   "parents": [
+    {
+     "id": "SO:0001603",
+     "name": "polypeptide_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "polypeptide fusion"
+   ]
+  },
+  {
+   "id": "SO:0001617",
+   "name": "polypeptide_truncation",
+   "definition": "A sequence variant of the CD that causes a truncation of the resulting polypeptide.",
+   "parents": [
+    {
+     "id": "SO:0001603",
+     "name": "polypeptide_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "polypeptide truncation",
+    "protein truncation"
+   ]
+  },
+  {
+   "id": "SO:0001618",
+   "name": "inactive_catalytic_site",
+   "definition": "A sequence variant that causes the inactivation of a catalytic site with respect to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001560",
+     "name": "inactive_ligand_binding_site"
+    }
+   ],
+   "synonyms": [
+    "inactive catalytic site"
+   ]
+  },
+  {
+   "id": "SO:0001619",
+   "name": "non_coding_transcript_variant",
+   "definition": "A transcript variant of a non coding RNA gene.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "nc transcript variant",
+    "non coding transcript variant",
+    "within_non_coding_gene"
+   ]
+  },
+  {
+   "id": "SO:0001620",
+   "name": "mature_miRNA_variant",
+   "definition": "A transcript variant located with the sequence of the mature miRNA.",
+   "parents": [
+    {
+     "id": "SO:0001619",
+     "name": "non_coding_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "mature miRNA variant",
+    "within_mature_miRNA"
+   ]
+  },
+  {
+   "id": "SO:0001621",
+   "name": "NMD_transcript_variant",
+   "definition": "A variant in a transcript that is the target of nonsense-mediated mRNA decay.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "NMD transcript variant",
+    "NMD_transcript",
+    "Nonsense mediated decay transcript variant"
+   ]
+  },
+  {
+   "id": "SO:0001622",
+   "name": "UTR_variant",
+   "definition": "A transcript variant that is located within the UTR.",
+   "parents": [
+    {
+     "id": "SO:0001791",
+     "name": "exon_variant"
+    },
+    {
+     "id": "SO:0001968",
+     "name": "coding_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "UTR variant",
+    "UTR_"
+   ]
+  },
+  {
+   "id": "SO:0001623",
+   "name": "5_prime_UTR_variant",
+   "definition": "A UTR variant of the 5' UTR.",
+   "parents": [
+    {
+     "id": "SO:0001622",
+     "name": "UTR_variant"
+    }
+   ],
+   "synonyms": [
+    "5'UTR variant",
+    "5PRIME_UTR",
+    "five prime UTR variant",
+    "untranslated-5"
+   ]
+  },
+  {
+   "id": "SO:0001624",
+   "name": "3_prime_UTR_variant",
+   "definition": "A UTR variant of the 3' UTR.",
+   "parents": [
+    {
+     "id": "SO:0001622",
+     "name": "UTR_variant"
+    }
+   ],
+   "synonyms": [
+    "3'UTR variant",
+    "3PRIME_UTR",
+    "three prime UTR variant",
+    "untranslated-3"
+   ]
+  },
+  {
+   "id": "SO:0001626",
+   "name": "incomplete_terminal_codon_variant",
+   "definition": "A sequence variant where at least one base of the final codon of an incompletely annotated transcript is changed.",
+   "parents": [
+    {
+     "id": "SO:0001590",
+     "name": "terminator_codon_variant"
+    },
+    {
+     "id": "SO:0001650",
+     "name": "inframe_variant"
+    }
+   ],
+   "synonyms": [
+    "incomplete terminal codon variant",
+    "partial_codon"
+   ]
+  },
+  {
+   "id": "SO:0001627",
+   "name": "intron_variant",
+   "definition": "A transcript variant occurring within an intron.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "intron variant",
+    "intron_",
+    "intronic"
+   ]
+  },
+  {
+   "id": "SO:0001628",
+   "name": "intergenic_variant",
+   "definition": "A sequence variant located in the intergenic region, between genes.",
+   "parents": [
+    {
+     "id": "SO:0001878",
+     "name": "feature_variant"
+    }
+   ],
+   "synonyms": [
+    "intergenic",
+    "intergenic variant"
+   ]
+  },
+  {
+   "id": "SO:0001629",
+   "name": "splice_site_variant",
+   "definition": "A sequence variant that changes the first two or last two bases of an intron, or the 5th base from the start of the intron in the orientation of the transcript.",
+   "parents": [
+    {
+     "id": "SO:0001568",
+     "name": "splicing_variant"
+    },
+    {
+     "id": "SO:0001627",
+     "name": "intron_variant"
+    }
+   ],
+   "synonyms": [
+    "essential_splice_site",
+    "splice site variant"
+   ]
+  },
+  {
+   "id": "SO:0001630",
+   "name": "splice_region_variant",
+   "definition": "A sequence variant in which a change has occurred within the region of the splice site, either within 1-3 bases of the exon or 3-8 bases of the intron.",
+   "parents": [
+    {
+     "id": "SO:0001568",
+     "name": "splicing_variant"
+    }
+   ],
+   "synonyms": [
+    "splice region variant"
+   ]
+  },
+  {
+   "id": "SO:0001631",
+   "name": "upstream_gene_variant",
+   "definition": "A sequence variant located 5' of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001628",
+     "name": "intergenic_variant"
+    }
+   ],
+   "synonyms": [
+    "upstream gene variant"
+   ]
+  },
+  {
+   "id": "SO:0001632",
+   "name": "downstream_gene_variant",
+   "definition": "A sequence variant located 3' of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001628",
+     "name": "intergenic_variant"
+    }
+   ],
+   "synonyms": [
+    "downstream gene variant"
+   ]
+  },
+  {
+   "id": "SO:0001633",
+   "name": "5KB_downstream_variant",
+   "definition": "A sequence variant located within 5 KB of the end of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001632",
+     "name": "downstream_gene_variant"
+    }
+   ],
+   "synonyms": [
+    "5KB downstream variant",
+    "downstream",
+    "within 5KB downstream"
+   ]
+  },
+  {
+   "id": "SO:0001634",
+   "name": "500B_downstream_variant",
+   "definition": "A sequence variant located within a half KB of the end of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001632",
+     "name": "downstream_gene_variant"
+    }
+   ],
+   "synonyms": [
+    "500B downstream variant",
+    "near-gene-3"
+   ]
+  },
+  {
+   "id": "SO:0001635",
+   "name": "5KB_upstream_variant",
+   "definition": "A sequence variant located within 5KB 5' of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001631",
+     "name": "upstream_gene_variant"
+    }
+   ],
+   "synonyms": [
+    "5kb upstream variant",
+    "upstream"
+   ]
+  },
+  {
+   "id": "SO:0001636",
+   "name": "2KB_upstream_variant",
+   "definition": "A sequence variant located within 2KB 5' of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001631",
+     "name": "upstream_gene_variant"
+    }
+   ],
+   "synonyms": [
+    "2KB upstream variant",
+    "near-gene-5"
+   ]
+  },
+  {
+   "id": "SO:0001650",
+   "name": "inframe_variant",
+   "definition": "A sequence variant which does not cause a disruption of the translational reading frame.",
+   "parents": [
+    {
+     "id": "SO:0001818",
+     "name": "protein_altering_variant"
+    }
+   ],
+   "synonyms": [
+    "cds-indel",
+    "inframe variant"
+   ]
+  },
+  {
+   "id": "SO:0001742",
+   "name": "copy_number_gain",
+   "definition": "A sequence alteration whereby the copy number of a given regions is greater than the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001019",
+     "name": "copy_number_variation"
+    }
+   ],
+   "synonyms": [
+    "copy number gain",
+    "gain"
+   ]
+  },
+  {
+   "id": "SO:0001743",
+   "name": "copy_number_loss",
+   "definition": "A sequence alteration whereby the copy number of a given region is less than the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001019",
+     "name": "copy_number_variation"
+    }
+   ],
+   "synonyms": [
+    "copy number loss",
+    "loss"
+   ]
+  },
+  {
+   "id": "SO:0001744",
+   "name": "UPD",
+   "definition": "Uniparental disomy is a sequence_alteration where a diploid individual receives two copies for all or part of a chromosome from one parent and no copies of the same chromosome or region from the other parent.",
+   "parents": [
+    {
+     "id": "SO:0001059",
+     "name": "sequence_alteration"
+    }
+   ],
+   "synonyms": [
+    "uniparental disomy",
+    "UPD"
+   ]
+  },
+  {
+   "id": "SO:0001745",
+   "name": "maternal_uniparental_disomy",
+   "definition": "Uniparental disomy is a sequence_alteration where a diploid individual receives two copies for all or part of a chromosome from the mother and no copies of the same chromosome or region from the father.",
+   "parents": [
+    {
+     "id": "SO:0001744",
+     "name": "UPD"
+    }
+   ],
+   "synonyms": [
+    "maternal uniparental disomy"
+   ]
+  },
+  {
+   "id": "SO:0001746",
+   "name": "paternal_uniparental_disomy",
+   "definition": "Uniparental disomy is a sequence_alteration where a diploid individual receives two copies for all or part of a chromosome from the father and no copies of the same chromosome or region from the mother.",
+   "parents": [
+    {
+     "id": "SO:0001744",
+     "name": "UPD"
+    }
+   ],
+   "synonyms": [
+    "paternal uniparental disomy"
+   ]
+  },
+  {
+   "id": "SO:0001773",
+   "name": "lethal_variant",
+   "definition": "A sequence variant where the mutated gene product does not allow for one or more basic functions necessary for survival.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "lethal variant"
+   ]
+  },
+  {
+   "id": "SO:0001782",
+   "name": "TF_binding_site_variant",
+   "definition": "A sequence variant located within a transcription factor binding site.",
+   "parents": [
+    {
+     "id": "SO:0001566",
+     "name": "regulatory_region_variant"
+    }
+   ],
+   "synonyms": [
+    "TF binding site variant"
+   ]
+  },
+  {
+   "id": "SO:0001784",
+   "name": "complex_structural_alteration",
+   "definition": "A structural sequence alteration or rearrangement encompassing one or more genome fragments, with 4 or more breakpoints.",
+   "parents": [
+    {
+     "id": "SO:0001785",
+     "name": "structural_alteration"
+    },
+    {
+     "id": "SO:1000183",
+     "name": "chromosome_structure_variation"
+    }
+   ],
+   "synonyms": [
+    "complex",
+    "complex chromosomal mutation",
+    "complex_chromosomal_mutation"
+   ]
+  },
+  {
+   "id": "SO:0001785",
+   "name": "structural_alteration",
+   "definition": "An alteration of the genome that leads to a change in the structure of one or more chromosomes.",
+   "parents": [
+    {
+     "id": "SO:0001059",
+     "name": "sequence_alteration"
+    }
+   ],
+   "synonyms": [
+    "structural alteration"
+   ]
+  },
+  {
+   "id": "SO:0001786",
+   "name": "loss_of_heterozygosity",
+   "definition": "A functional variant whereby the sequence alteration causes a loss of function of one allele of a gene.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "LOH",
+    "loss of heterozygosity"
+   ]
+  },
+  {
+   "id": "SO:0001787",
+   "name": "splice_donor_5th_base_variant",
+   "definition": "A sequence variant that causes a change at the 5th base pair after the start of the intron in the orientation of the transcript.",
+   "parents": [
+    {
+     "id": "SO:0001629",
+     "name": "splice_site_variant"
+    }
+   ],
+   "synonyms": [
+    "splice donor 5th base variant"
+   ]
+  },
+  {
+   "id": "SO:0001791",
+   "name": "exon_variant",
+   "definition": "A sequence variant that changes exon sequence.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "exon variant"
+   ]
+  },
+  {
+   "id": "SO:0001792",
+   "name": "non_coding_transcript_exon_variant",
+   "definition": "A sequence variant that changes non-coding exon sequence in a non-coding transcript.",
+   "parents": [
+    {
+     "id": "SO:0001619",
+     "name": "non_coding_transcript_variant"
+    },
+    {
+     "id": "SO:0001791",
+     "name": "exon_variant"
+    }
+   ],
+   "synonyms": [
+    "non coding transcript exon variant",
+    "non_coding_transcript_exon_variant"
+   ]
+  },
+  {
+   "id": "SO:0001802",
+   "name": "increased_polyadenylation_variant",
+   "definition": "A transcript processing variant whereby polyadenylation of the encoded transcript is increased with respect to the reference.",
+   "parents": [
+    {
+     "id": "SO:0001545",
+     "name": "polyadenylation_variant"
+    }
+   ],
+   "synonyms": [
+    "increased polyadenylation variant"
+   ]
+  },
+  {
+   "id": "SO:0001803",
+   "name": "decreased_polyadenylation_variant",
+   "definition": "A transcript processing variant whereby polyadenylation of the encoded transcript is decreased with respect to the reference.",
+   "parents": [
+    {
+     "id": "SO:0001545",
+     "name": "polyadenylation_variant"
+    }
+   ],
+   "synonyms": [
+    "decreased polyadenylation variant"
+   ]
+  },
+  {
+   "id": "SO:0001818",
+   "name": "protein_altering_variant",
+   "definition": "A sequence_variant which is predicted to change the protein encoded in the coding sequence.",
+   "parents": [
+    {
+     "id": "SO:0001580",
+     "name": "coding_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "protein altering variant"
+   ]
+  },
+  {
+   "id": "SO:0001819",
+   "name": "synonymous_variant",
+   "definition": "A sequence variant where there is no resulting change to the encoded amino acid.",
+   "parents": [
+    {
+     "id": "SO:0001580",
+     "name": "coding_sequence_variant"
+    }
+   ],
+   "synonyms": [
+    "coding-synon",
+    "silent mutation",
+    "silent substitution",
+    "silent_mutation",
+    "synonymous codon",
+    "synonymous_coding",
+    "synonymous_codon"
+   ]
+  },
+  {
+   "id": "SO:0001820",
+   "name": "inframe_indel",
+   "definition": "A coding sequence variant where the change does not alter the frame of the transcript.",
+   "parents": [
+    {
+     "id": "SO:0001650",
+     "name": "inframe_variant"
+    }
+   ],
+   "synonyms": [
+    "inframe change in CDS length",
+    "inframe indel"
+   ]
+  },
+  {
+   "id": "SO:0001821",
+   "name": "inframe_insertion",
+   "definition": "An inframe non synonymous variant that inserts bases into in the coding sequence.",
+   "parents": [
+    {
+     "id": "SO:0001820",
+     "name": "inframe_indel"
+    },
+    {
+     "id": "SO:0001908",
+     "name": "internal_feature_elongation"
+    }
+   ],
+   "synonyms": [
+    "inframe codon gain",
+    "inframe increase in CDS length",
+    "inframe insertion",
+    "inframe_codon_gain"
+   ]
+  },
+  {
+   "id": "SO:0001822",
+   "name": "inframe_deletion",
+   "definition": "An inframe non synonymous variant that deletes bases from the coding sequence.",
+   "parents": [
+    {
+     "id": "SO:0001820",
+     "name": "inframe_indel"
+    },
+    {
+     "id": "SO:0001906",
+     "name": "feature_truncation"
+    }
+   ],
+   "synonyms": [
+    "inframe codon loss",
+    "inframe decrease in CDS length",
+    "inframe deletion",
+    "inframe_codon_loss"
+   ]
+  },
+  {
+   "id": "SO:0001823",
+   "name": "conservative_inframe_insertion",
+   "definition": "An inframe increase in cds length that inserts one or more codons into the coding sequence between existing codons.",
+   "parents": [
+    {
+     "id": "SO:0001821",
+     "name": "inframe_insertion"
+    }
+   ],
+   "synonyms": [
+    "conservative increase in CDS length",
+    "conservative inframe insertion"
+   ]
+  },
+  {
+   "id": "SO:0001824",
+   "name": "disruptive_inframe_insertion",
+   "definition": "An inframe increase in cds length that inserts one or more codons into the coding sequence within an existing codon.",
+   "parents": [
+    {
+     "id": "SO:0001821",
+     "name": "inframe_insertion"
+    }
+   ],
+   "synonyms": [
+    "disruptive increase in CDS length",
+    "disruptive inframe insertion"
+   ]
+  },
+  {
+   "id": "SO:0001825",
+   "name": "conservative_inframe_deletion",
+   "definition": "An inframe decrease in cds length that deletes one or more entire codons from the coding sequence but does not change any remaining codons.",
+   "parents": [
+    {
+     "id": "SO:0001822",
+     "name": "inframe_deletion"
+    }
+   ],
+   "synonyms": [
+    "conservative decrease in CDS length",
+    "conservative inframe deletion"
+   ]
+  },
+  {
+   "id": "SO:0001826",
+   "name": "disruptive_inframe_deletion",
+   "definition": "An inframe decrease in cds length that deletes bases from the coding sequence starting within an existing codon.",
+   "parents": [
+    {
+     "id": "SO:0001822",
+     "name": "inframe_deletion"
+    }
+   ],
+   "synonyms": [
+    "disruptive decrease in CDS length",
+    "disruptive inframe deletion"
+   ]
+  },
+  {
+   "id": "SO:0001837",
+   "name": "mobile_element_insertion",
+   "definition": "A kind of insertion where the inserted sequence is a mobile element.",
+   "parents": [
+    {
+     "id": "SO:0000667",
+     "name": "insertion"
+    }
+   ],
+   "synonyms": [
+    "mobile element insertion"
+   ]
+  },
+  {
+   "id": "SO:0001838",
+   "name": "novel_sequence_insertion",
+   "definition": "An insertion the sequence of which cannot be mapped to the reference genome.",
+   "parents": [
+    {
+     "id": "SO:0000667",
+     "name": "insertion"
+    }
+   ],
+   "synonyms": [
+    "novel sequence insertion"
+   ]
+  },
+  {
+   "id": "SO:0001872",
+   "name": "rearrangement_region",
+   "definition": "A region of a chromosome, where the chromosome has undergone a large structural rearrangement that altered the genome organization. There is no longer synteny to the reference genome.",
+   "parents": [
+    {
+     "id": "SO:0001411",
+     "name": "biological_region"
+    },
+    {
+     "id": "SO:0001785",
+     "name": "structural_alteration"
+    }
+   ],
+   "synonyms": [
+    "rearrangement region"
+   ]
+  },
+  {
+   "id": "SO:0001878",
+   "name": "feature_variant",
+   "definition": "A sequence variant that falls entirely or partially within a genomic feature.",
+   "parents": [
+    {
+     "id": "SO:0001537",
+     "name": "structural_variant"
+    }
+   ],
+   "synonyms": [
+    "feature alteration"
+   ]
+  },
+  {
+   "id": "SO:0001879",
+   "name": "feature_ablation",
+   "definition": "A sequence variant, caused by an alteration of the genomic sequence, where the deletion, is greater than the extent of the underlying genomic features.",
+   "parents": [
+    {
+     "id": "SO:0001537",
+     "name": "structural_variant"
+    }
+   ],
+   "synonyms": [
+    "feature ablation"
+   ]
+  },
+  {
+   "id": "SO:0001880",
+   "name": "feature_amplification",
+   "definition": "A sequence variant, caused by an alteration of the genomic sequence, where the structural change, an amplification of sequence, is greater than the extent of the underlying genomic features.",
+   "parents": [
+    {
+     "id": "SO:0001537",
+     "name": "structural_variant"
+    }
+   ],
+   "synonyms": [
+    "feature amplification"
+   ]
+  },
+  {
+   "id": "SO:0001881",
+   "name": "feature_translocation",
+   "definition": "A sequence variant, caused by an alteration of the genomic sequence, where the structural change, a translocation, is greater than the extent of the underlying genomic features.",
+   "parents": [
+    {
+     "id": "SO:0001537",
+     "name": "structural_variant"
+    }
+   ],
+   "synonyms": [
+    "feature translocation"
+   ]
+  },
+  {
+   "id": "SO:0001882",
+   "name": "feature_fusion",
+   "definition": "A sequence variant, caused by an alteration of the genomic sequence, where a deletion fuses genomic features.",
+   "parents": [
+    {
+     "id": "SO:0001537",
+     "name": "structural_variant"
+    }
+   ],
+   "synonyms": [
+    "feature fusion"
+   ]
+  },
+  {
+   "id": "SO:0001883",
+   "name": "transcript_translocation",
+   "definition": "A feature translocation where the region contains a transcript.",
+   "parents": [
+    {
+     "id": "SO:0001881",
+     "name": "feature_translocation"
+    }
+   ],
+   "synonyms": [
+    "transcript translocation"
+   ]
+  },
+  {
+   "id": "SO:0001884",
+   "name": "regulatory_region_translocation",
+   "definition": "A feature translocation where the region contains a regulatory region.",
+   "parents": [
+    {
+     "id": "SO:0001881",
+     "name": "feature_translocation"
+    }
+   ],
+   "synonyms": [
+    "regulatory region translocation"
+   ]
+  },
+  {
+   "id": "SO:0001885",
+   "name": "TFBS_translocation",
+   "definition": "A feature translocation where the region contains a transcription factor binding site.",
+   "parents": [
+    {
+     "id": "SO:0001884",
+     "name": "regulatory_region_translocation"
+    }
+   ],
+   "synonyms": [
+    "TFBS binding site translocation",
+    "transcription factor binding site translocation"
+   ]
+  },
+  {
+   "id": "SO:0001886",
+   "name": "transcript_fusion",
+   "definition": "A feature fusion where the deletion brings together transcript regions.",
+   "parents": [
+    {
+     "id": "SO:0001882",
+     "name": "feature_fusion"
+    }
+   ],
+   "synonyms": [
+    "transcript fusion"
+   ]
+  },
+  {
+   "id": "SO:0001887",
+   "name": "regulatory_region_fusion",
+   "definition": "A feature fusion where the deletion brings together regulatory regions.",
+   "parents": [
+    {
+     "id": "SO:0001882",
+     "name": "feature_fusion"
+    }
+   ],
+   "synonyms": [
+    "regulatory region fusion"
+   ]
+  },
+  {
+   "id": "SO:0001888",
+   "name": "TFBS_fusion",
+   "definition": "A fusion where the deletion brings together transcription factor binding sites.",
+   "parents": [
+    {
+     "id": "SO:0001887",
+     "name": "regulatory_region_fusion"
+    }
+   ],
+   "synonyms": [
+    "TFBS fusion",
+    "transcription factor binding site fusion"
+   ]
+  },
+  {
+   "id": "SO:0001889",
+   "name": "transcript_amplification",
+   "definition": "A feature amplification of a region containing a transcript.",
+   "parents": [
+    {
+     "id": "SO:0001880",
+     "name": "feature_amplification"
+    }
+   ],
+   "synonyms": [
+    "transcript amplification"
+   ]
+  },
+  {
+   "id": "SO:0001890",
+   "name": "transcript_regulatory_region_fusion",
+   "definition": "A feature fusion where the deletion brings together a regulatory region and a transcript region.",
+   "parents": [
+    {
+     "id": "SO:0001882",
+     "name": "feature_fusion"
+    }
+   ],
+   "synonyms": [
+    "transcript regulatory region fusion"
+   ]
+  },
+  {
+   "id": "SO:0001891",
+   "name": "regulatory_region_amplification",
+   "definition": "A feature amplification of a region containing a regulatory region.",
+   "parents": [
+    {
+     "id": "SO:0001880",
+     "name": "feature_amplification"
+    }
+   ],
+   "synonyms": [
+    "regulatory region amplification"
+   ]
+  },
+  {
+   "id": "SO:0001892",
+   "name": "TFBS_amplification",
+   "definition": "A feature amplification of a region containing a transcription factor binding site.",
+   "parents": [
+    {
+     "id": "SO:0001891",
+     "name": "regulatory_region_amplification"
+    }
+   ],
+   "synonyms": [
+    "TFBS amplification",
+    "transcription factor binding site amplification"
+   ]
+  },
+  {
+   "id": "SO:0001893",
+   "name": "transcript_ablation",
+   "definition": "A feature ablation whereby the deleted region includes a transcript feature.",
+   "parents": [
+    {
+     "id": "SO:0001879",
+     "name": "feature_ablation"
+    }
+   ],
+   "synonyms": [
+    "transcript ablation"
+   ]
+  },
+  {
+   "id": "SO:0001894",
+   "name": "regulatory_region_ablation",
+   "definition": "A feature ablation whereby the deleted region includes a regulatory region.",
+   "parents": [
+    {
+     "id": "SO:0001879",
+     "name": "feature_ablation"
+    }
+   ],
+   "synonyms": [
+    "regulatory region ablation"
+   ]
+  },
+  {
+   "id": "SO:0001895",
+   "name": "TFBS_ablation",
+   "definition": "A feature ablation whereby the deleted region includes a transcription factor binding site.",
+   "parents": [
+    {
+     "id": "SO:0001894",
+     "name": "regulatory_region_ablation"
+    }
+   ],
+   "synonyms": [
+    "TFBS ablation",
+    "transcription factor binding site ablation"
+   ]
+  },
+  {
+   "id": "SO:0001906",
+   "name": "feature_truncation",
+   "definition": "A sequence variant that causes the reduction of a genomic feature, with regard to the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001878",
+     "name": "feature_variant"
+    }
+   ],
+   "synonyms": [
+    "feature truncation"
+   ]
+  },
+  {
+   "id": "SO:0001907",
+   "name": "feature_elongation",
+   "definition": "A sequence variant that causes the extension of a genomic feature, with regard to the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001878",
+     "name": "feature_variant"
+    }
+   ],
+   "synonyms": [
+    "feature elongation"
+   ]
+  },
+  {
+   "id": "SO:0001908",
+   "name": "internal_feature_elongation",
+   "definition": "A sequence variant that causes the extension of a genomic feature from within the feature rather than from the terminus of the feature, with regard to the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001907",
+     "name": "feature_elongation"
+    }
+   ],
+   "synonyms": [
+    "internal feature elongation"
+   ]
+  },
+  {
+   "id": "SO:0001909",
+   "name": "frameshift_elongation",
+   "definition": "A frameshift variant that causes the translational reading frame to be extended relative to the reference feature.",
+   "parents": [
+    {
+     "id": "SO:0001589",
+     "name": "frameshift_variant"
+    },
+    {
+     "id": "SO:0001908",
+     "name": "internal_feature_elongation"
+    }
+   ],
+   "synonyms": [
+    "frameshift elongation"
+   ]
+  },
+  {
+   "id": "SO:0001910",
+   "name": "frameshift_truncation",
+   "definition": "A frameshift variant that causes the translational reading frame to be shortened relative to the reference feature.",
+   "parents": [
+    {
+     "id": "SO:0001589",
+     "name": "frameshift_variant"
+    },
+    {
+     "id": "SO:0001906",
+     "name": "feature_truncation"
+    }
+   ],
+   "synonyms": [
+    "frameshift truncation"
+   ]
+  },
+  {
+   "id": "SO:0001911",
+   "name": "copy_number_increase",
+   "definition": "A sequence variant where copies of a feature are increased relative to the reference.",
+   "parents": [
+    {
+     "id": "SO:0001563",
+     "name": "copy_number_change"
+    }
+   ],
+   "synonyms": [
+    "copy number increase"
+   ]
+  },
+  {
+   "id": "SO:0001912",
+   "name": "copy_number_decrease",
+   "definition": "A sequence variant where copies of a feature are decreased relative to the reference.",
+   "parents": [
+    {
+     "id": "SO:0001563",
+     "name": "copy_number_change"
+    }
+   ],
+   "synonyms": [
+    "copy number decrease"
+   ]
+  },
+  {
+   "id": "SO:0001928",
+   "name": "distal_duplication",
+   "definition": "A duplication of the distal region of a chromosome.",
+   "parents": [
+    {
+     "id": "SO:1000035",
+     "name": "duplication"
+    }
+   ],
+   "synonyms": [
+    "distal duplication"
+   ]
+  },
+  {
+   "id": "SO:0001968",
+   "name": "coding_transcript_variant",
+   "definition": "A transcript variant of a protein coding gene.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "coding transcript variant"
+   ]
+  },
+  {
+   "id": "SO:0001969",
+   "name": "coding_transcript_intron_variant",
+   "definition": "A transcript variant occurring within an intron of a coding transcript.",
+   "parents": [
+    {
+     "id": "SO:0001627",
+     "name": "intron_variant"
+    },
+    {
+     "id": "SO:0001968",
+     "name": "coding_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "coding sequence intron variant"
+   ]
+  },
+  {
+   "id": "SO:0001970",
+   "name": "non_coding_transcript_intron_variant",
+   "definition": "A transcript variant occurring within an intron of a non coding transcript.",
+   "parents": [
+    {
+     "id": "SO:0001619",
+     "name": "non_coding_transcript_variant"
+    },
+    {
+     "id": "SO:0001627",
+     "name": "intron_variant"
+    }
+   ],
+   "synonyms": [
+    "non coding transcript intron variant"
+   ]
+  },
+  {
+   "id": "SO:0001983",
+   "name": "5_prime_UTR_premature_start_codon_variant",
+   "definition": "A 5' UTR variant where a premature start codon is introduced, moved or lost.",
+   "parents": [
+    {
+     "id": "SO:0001623",
+     "name": "5_prime_UTR_variant"
+    }
+   ],
+   "synonyms": [
+    "5' UTR premature start codon variant"
+   ]
+  },
+  {
+   "id": "SO:0001986",
+   "name": "upstream_transcript_variant",
+   "definition": "A feature variant, where the alteration occurs upstream of the transcript TSS.",
+   "parents": [
+    {
+     "id": "SO:0001628",
+     "name": "intergenic_variant"
+    }
+   ],
+   "synonyms": [
+    "upstream transcript variant"
+   ]
+  },
+  {
+   "id": "SO:0001987",
+   "name": "downstream_transcript_variant",
+   "definition": "A feature variant, where the alteration occurs downstream of the transcript termination site.",
+   "parents": [
+    {
+     "id": "SO:0001628",
+     "name": "intergenic_variant"
+    }
+   ],
+   "synonyms": [
+    "downstream transcript variant"
+   ]
+  },
+  {
+   "id": "SO:0001988",
+   "name": "5_prime_UTR_premature_start_codon_gain_variant",
+   "definition": "A 5' UTR variant where a premature start codon is gained.",
+   "parents": [
+    {
+     "id": "SO:0001983",
+     "name": "5_prime_UTR_premature_start_codon_variant"
+    }
+   ],
+   "synonyms": [
+    "5 prime UTR premature start codon gain variant"
+   ]
+  },
+  {
+   "id": "SO:0001989",
+   "name": "5_prime_UTR_premature_start_codon_loss_variant",
+   "definition": "A 5' UTR variant where a premature start codon is lost.",
+   "parents": [
+    {
+     "id": "SO:0001983",
+     "name": "5_prime_UTR_premature_start_codon_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0001990",
+   "name": "five_prime_UTR_premature_start_codon_location_variant",
+   "definition": "A 5' UTR variant where a premature start codon is moved.",
+   "parents": [
+    {
+     "id": "SO:0001983",
+     "name": "5_prime_UTR_premature_start_codon_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0001992",
+   "name": "nonsynonymous_variant",
+   "definition": "A non-synonymous variant is an inframe, protein altering variant, resulting in a codon change.",
+   "parents": [
+    {
+     "id": "SO:0001650",
+     "name": "inframe_variant"
+    }
+   ],
+   "synonyms": [
+    "non_synonymous_coding",
+    "nonsynonymous variant"
+   ]
+  },
+  {
+   "id": "SO:0001995",
+   "name": "extended_intronic_splice_region_variant",
+   "definition": "A sequence variant occurring in the intron, within 10 bases of exon.",
+   "parents": [
+    {
+     "id": "SO:0001568",
+     "name": "splicing_variant"
+    }
+   ],
+   "synonyms": [
+    "extended intronic splice region variant"
+   ]
+  },
+  {
+   "id": "SO:0002007",
+   "name": "MNV",
+   "definition": "An MNV is a multiple nucleotide variant (substitution) in which the inserted sequence is the same length as the replaced sequence.",
+   "parents": [
+    {
+     "id": "SO:1000002",
+     "name": "substitution"
+    }
+   ],
+   "synonyms": [
+    "multiple nucleotide substitution",
+    "multiple nucleotide variant"
+   ]
+  },
+  {
+   "id": "SO:0002008",
+   "name": "rare_amino_acid_variant",
+   "definition": "A sequence variant whereby at least one base of a codon encoding a rare amino acid is changed, resulting in a different encoded amino acid.",
+   "parents": [
+    {
+     "id": "SO:0001586",
+     "name": "non_conservative_missense_variant"
+    }
+   ],
+   "synonyms": [
+    "rare amino acid variant"
+   ]
+  },
+  {
+   "id": "SO:0002009",
+   "name": "selenocysteine_loss",
+   "definition": "A sequence variant whereby at least one base of a codon encoding selenocysteine is changed, resulting in a different encoded amino acid.",
+   "parents": [
+    {
+     "id": "SO:0002008",
+     "name": "rare_amino_acid_variant"
+    }
+   ],
+   "synonyms": [
+    "selenocysteine loss"
+   ]
+  },
+  {
+   "id": "SO:0002010",
+   "name": "pyrrolysine_loss",
+   "definition": "A sequence variant whereby at least one base of a codon encoding pyrrolysine is changed, resulting in a different encoded amino acid.",
+   "parents": [
+    {
+     "id": "SO:0002008",
+     "name": "rare_amino_acid_variant"
+    }
+   ],
+   "synonyms": [
+    "pyrrolysine loss"
+   ]
+  },
+  {
+   "id": "SO:0002011",
+   "name": "intragenic_variant",
+   "definition": "A variant that occurs within a gene but falls outside of all transcript features. This occurs when alternate transcripts of a gene do not share overlapping sequence.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "intragenic variant"
+   ]
+  },
+  {
+   "id": "SO:0002012",
+   "name": "start_lost",
+   "definition": "A codon variant that changes at least one base of the canonical start codon.",
+   "parents": [
+    {
+     "id": "SO:0001582",
+     "name": "initiator_codon_variant"
+    },
+    {
+     "id": "SO:0001992",
+     "name": "nonsynonymous_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002013",
+   "name": "5_prime_UTR_truncation",
+   "definition": "A sequence variant that causes the reduction of a the 5'UTR with regard to the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001623",
+     "name": "5_prime_UTR_variant"
+    }
+   ],
+   "synonyms": [
+    "5 prime UTR truncation"
+   ]
+  },
+  {
+   "id": "SO:0002014",
+   "name": "5_prime_UTR_elongation",
+   "definition": "A sequence variant that causes the extension of 5' UTR, with regard to the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001623",
+     "name": "5_prime_UTR_variant"
+    }
+   ],
+   "synonyms": [
+    "5 prime UTR elongation"
+   ]
+  },
+  {
+   "id": "SO:0002015",
+   "name": "3_prime_UTR_truncation",
+   "definition": "A sequence variant that causes the reduction of a the 3' UTR with regard to the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001624",
+     "name": "3_prime_UTR_variant"
+    }
+   ],
+   "synonyms": [
+    "3 prime UTR truncation"
+   ]
+  },
+  {
+   "id": "SO:0002016",
+   "name": "3_prime_UTR_elongation",
+   "definition": "A sequence variant that causes the extension of 3' UTR, with regard to the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001624",
+     "name": "3_prime_UTR_variant"
+    }
+   ],
+   "synonyms": [
+    "3 prime UTR elongation"
+   ]
+  },
+  {
+   "id": "SO:0002017",
+   "name": "conserved_intergenic_variant",
+   "definition": "A sequence variant located in a conserved intergenic region, between genes.",
+   "parents": [
+    {
+     "id": "SO:0001628",
+     "name": "intergenic_variant"
+    }
+   ],
+   "synonyms": [
+    "conserved intergenic variant"
+   ]
+  },
+  {
+   "id": "SO:0002018",
+   "name": "conserved_intron_variant",
+   "definition": "A transcript variant occurring within a conserved region of an intron.",
+   "parents": [
+    {
+     "id": "SO:0001627",
+     "name": "intron_variant"
+    }
+   ],
+   "synonyms": [
+    "conserved intron variant"
+   ]
+  },
+  {
+   "id": "SO:0002019",
+   "name": "start_retained_variant",
+   "definition": "A sequence variant where at least one base in the start codon is changed, but the start remains.",
+   "parents": [
+    {
+     "id": "SO:0001582",
+     "name": "initiator_codon_variant"
+    },
+    {
+     "id": "SO:0001819",
+     "name": "synonymous_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002052",
+   "name": "dominant_negative_variant",
+   "definition": "A variant where the mutated gene product adversely affects the other (wild type) gene product.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "dominant negative",
+    "dominant negative variant"
+   ]
+  },
+  {
+   "id": "SO:0002053",
+   "name": "gain_of_function_variant",
+   "definition": "A sequence variant whereby new or enhanced function is conferred on the gene product.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "gain of function variant"
+   ]
+  },
+  {
+   "id": "SO:0002054",
+   "name": "loss_of_function_variant",
+   "definition": "A sequence variant whereby the gene product has diminished or abolished function.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "loss of function variant"
+   ]
+  },
+  {
+   "id": "SO:0002055",
+   "name": "null_mutation",
+   "definition": "A variant whereby the gene product is not functional or the gene product is not produced.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "null mutation"
+   ]
+  },
+  {
+   "id": "SO:0002060",
+   "name": "interchromosomal_translocation",
+   "definition": "A translocation where the regions involved are from different chromosomes.",
+   "parents": [
+    {
+     "id": "SO:1000044",
+     "name": "chromosomal_translocation"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002061",
+   "name": "intrachromosomal_translocation",
+   "definition": "A translocation where the regions involved are from the same chromosome.",
+   "parents": [
+    {
+     "id": "SO:1000044",
+     "name": "chromosomal_translocation"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002062",
+   "name": "complex_chromosomal_rearrangement",
+   "definition": "A contiguous cluster of translocations, usually the result of a single catastrophic event such as chromothripsis or chromoanasynthesis.",
+   "parents": [
+    {
+     "id": "SO:0001784",
+     "name": "complex_structural_alteration"
+    }
+   ],
+   "synonyms": [
+    "complex chromosomal rearrangement"
+   ]
+  },
+  {
+   "id": "SO:0002063",
+   "name": "Alu_insertion",
+   "definition": "An insertion of sequence from the Alu family of mobile elements.",
+   "parents": [
+    {
+     "id": "SO:0001837",
+     "name": "mobile_element_insertion"
+    }
+   ],
+   "synonyms": [
+    "Alu insertion"
+   ]
+  },
+  {
+   "id": "SO:0002064",
+   "name": "LINE1_insertion",
+   "definition": "An insertion from the Line1 family of mobile elements.",
+   "parents": [
+    {
+     "id": "SO:0001837",
+     "name": "mobile_element_insertion"
+    }
+   ],
+   "synonyms": [
+    "line1 insertion"
+   ]
+  },
+  {
+   "id": "SO:0002065",
+   "name": "SVA_insertion",
+   "definition": "An insertion of sequence from the SVA family of mobile elements.",
+   "parents": [
+    {
+     "id": "SO:0001837",
+     "name": "mobile_element_insertion"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002066",
+   "name": "mobile_element_deletion",
+   "definition": "A deletion of a mobile element when comparing a reference sequence (has mobile element) to a individual sequence (does not have mobile element).",
+   "parents": [
+    {
+     "id": "SO:0000159",
+     "name": "deletion"
+    }
+   ],
+   "synonyms": [
+    "mobile element deletion"
+   ]
+  },
+  {
+   "id": "SO:0002067",
+   "name": "HERV_deletion",
+   "definition": "A deletion of the HERV mobile element with respect to a reference.",
+   "parents": [
+    {
+     "id": "SO:0002066",
+     "name": "mobile_element_deletion"
+    }
+   ],
+   "synonyms": [
+    "HERV deletion"
+   ]
+  },
+  {
+   "id": "SO:0002068",
+   "name": "SVA_deletion",
+   "definition": "A deletion of an SVA mobile element.",
+   "parents": [
+    {
+     "id": "SO:0002066",
+     "name": "mobile_element_deletion"
+    }
+   ],
+   "synonyms": [
+    "SVA deletion"
+   ]
+  },
+  {
+   "id": "SO:0002069",
+   "name": "LINE1_deletion",
+   "definition": "A deletion of a LINE1 mobile element with respect to a reference.",
+   "parents": [
+    {
+     "id": "SO:0002066",
+     "name": "mobile_element_deletion"
+    }
+   ],
+   "synonyms": [
+    "LINE1 deletion"
+   ]
+  },
+  {
+   "id": "SO:0002070",
+   "name": "Alu_deletion",
+   "definition": "A deletion of an Alu mobile element with respect to a reference.",
+   "parents": [
+    {
+     "id": "SO:0002066",
+     "name": "mobile_element_deletion"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002074",
+   "name": "intergenic_1kb_variant",
+   "definition": "A variant that falls in an intergenic region that is 1 kb or less between 2 genes.",
+   "parents": [
+    {
+     "id": "SO:0001628",
+     "name": "intergenic_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002075",
+   "name": "incomplete_transcript_variant",
+   "definition": "A sequence variant that intersects an incompletely annotated transcript.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "incomplete transcript variant"
+   ]
+  },
+  {
+   "id": "SO:0002076",
+   "name": "incomplete_transcript_3UTR_variant",
+   "definition": "A sequence variant that intersects the 3' UTR of an incompletely annotated transcript.",
+   "parents": [
+    {
+     "id": "SO:0002075",
+     "name": "incomplete_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "incomplete transcript 3UTR variant"
+   ]
+  },
+  {
+   "id": "SO:0002077",
+   "name": "incomplete_transcript_5UTR_variant",
+   "definition": "A sequence variant that intersects the 5' UTR of an incompletely annotated transcript.",
+   "parents": [
+    {
+     "id": "SO:0002075",
+     "name": "incomplete_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "incomplete transcript 5UTR variant"
+   ]
+  },
+  {
+   "id": "SO:0002078",
+   "name": "incomplete_transcript_intronic_variant",
+   "definition": "A sequence variant that intersects the intron of an incompletely annotated transcript.",
+   "parents": [
+    {
+     "id": "SO:0002075",
+     "name": "incomplete_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "incomplete transcript intronic variant"
+   ]
+  },
+  {
+   "id": "SO:0002079",
+   "name": "incomplete_transcript_splice_region_variant",
+   "definition": "A sequence variant that intersects the splice region of an incompletely annotated transcript.",
+   "parents": [
+    {
+     "id": "SO:0002075",
+     "name": "incomplete_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "incomplete transcript splice region variant"
+   ]
+  },
+  {
+   "id": "SO:0002080",
+   "name": "incomplete_transcript_exonic_variant",
+   "definition": "A sequence variant that intersects the exon of an incompletely annotated transcript.",
+   "parents": [
+    {
+     "id": "SO:0002075",
+     "name": "incomplete_transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "incomplete transcript exonic variant"
+   ]
+  },
+  {
+   "id": "SO:0002081",
+   "name": "incomplete_transcript_CDS",
+   "definition": "A sequence variant that intersects the coding regions of an incompletely annotated transcript.",
+   "parents": [
+    {
+     "id": "SO:0002075",
+     "name": "incomplete_transcript_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002082",
+   "name": "incomplete_transcript_coding_splice_variant",
+   "definition": "A sequence variant that intersects the coding sequence near a splice region of an incompletely annotated transcript.",
+   "parents": [
+    {
+     "id": "SO:0002079",
+     "name": "incomplete_transcript_splice_region_variant"
+    }
+   ],
+   "synonyms": [
+    "incomplete transcript coding splice variant"
+   ]
+  },
+  {
+   "id": "SO:0002083",
+   "name": "2KB_downstream_variant",
+   "definition": "A sequence variant located within 2KB 3' of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001632",
+     "name": "downstream_gene_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002084",
+   "name": "exonic_splice_region_variant",
+   "definition": "A sequence variant in which a change has occurred within the exonic region of the splice site, 1-2 bases from boundary.",
+   "parents": [
+    {
+     "id": "SO:0001630",
+     "name": "splice_region_variant"
+    }
+   ],
+   "synonyms": [
+    "exonic splice region variant"
+   ]
+  },
+  {
+   "id": "SO:0002085",
+   "name": "unidirectional_gene_fusion",
+   "definition": "A sequence variant whereby two genes, on the same strand have become joined.",
+   "parents": [
+    {
+     "id": "SO:0001565",
+     "name": "gene_fusion"
+    }
+   ],
+   "synonyms": [
+    "unidirectional gene fusion"
+   ]
+  },
+  {
+   "id": "SO:0002086",
+   "name": "bidirectional_gene_fusion",
+   "definition": "A sequence variant whereby two genes, on alternate strands have become joined.",
+   "parents": [
+    {
+     "id": "SO:0001565",
+     "name": "gene_fusion"
+    }
+   ],
+   "synonyms": [
+    "bidirectional gene fusion"
+   ]
+  },
+  {
+   "id": "SO:0002088",
+   "name": "non_coding_transcript_splice_region_variant",
+   "definition": "A transcript variant occurring within the splice region (1-3 bases of the exon or 3-8 bases of the intron) of a non coding transcript.",
+   "parents": [
+    {
+     "id": "SO:0001619",
+     "name": "non_coding_transcript_variant"
+    },
+    {
+     "id": "SO:0001630",
+     "name": "splice_region_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002089",
+   "name": "3_prime_UTR_exon_variant",
+   "definition": "A UTR variant of exonic sequence of the 3' UTR.",
+   "parents": [
+    {
+     "id": "SO:0001624",
+     "name": "3_prime_UTR_variant"
+    }
+   ],
+   "synonyms": [
+    "3 prime UTR exon variant"
+   ]
+  },
+  {
+   "id": "SO:0002090",
+   "name": "3_prime_UTR_intron_variant",
+   "definition": "A UTR variant of intronic sequence of the 3' UTR.",
+   "parents": [
+    {
+     "id": "SO:0001624",
+     "name": "3_prime_UTR_variant"
+    },
+    {
+     "id": "SO:0001969",
+     "name": "coding_transcript_intron_variant"
+    }
+   ],
+   "synonyms": [
+    "3 prime UTR intron variant"
+   ]
+  },
+  {
+   "id": "SO:0002091",
+   "name": "5_prime_UTR_intron_variant",
+   "definition": "A UTR variant of intronic sequence of the 5' UTR.",
+   "parents": [
+    {
+     "id": "SO:0001623",
+     "name": "5_prime_UTR_variant"
+    },
+    {
+     "id": "SO:0001969",
+     "name": "coding_transcript_intron_variant"
+    }
+   ],
+   "synonyms": [
+    "5 prime UTR intron variant"
+   ]
+  },
+  {
+   "id": "SO:0002092",
+   "name": "5_prime_UTR_exon_variant",
+   "definition": "A UTR variant of exonic sequence of the 5' UTR.",
+   "parents": [
+    {
+     "id": "SO:0001623",
+     "name": "5_prime_UTR_variant"
+    }
+   ],
+   "synonyms": [
+    "5 prime UTR exon variant"
+   ]
+  },
+  {
+   "id": "SO:0002093",
+   "name": "structural_interaction_variant",
+   "definition": "A variant that impacts the internal interactions of the resulting polypeptide structure.",
+   "parents": [
+    {
+     "id": "SO:0001599",
+     "name": "3D_polypeptide_structure_variant"
+    }
+   ],
+   "synonyms": [
+    "structural interaction variant"
+   ]
+  },
+  {
+   "id": "SO:0002096",
+   "name": "short_tandem_repeat_variation",
+   "definition": "A variation that expands or contracts a tandem repeat with regard to a reference.",
+   "parents": [
+    {
+     "id": "SO:0000248",
+     "name": "sequence_length_alteration"
+    }
+   ],
+   "synonyms": [
+    "short tandem repeat variation",
+    "str variation"
+   ]
+  },
+  {
+   "id": "SO:0002152",
+   "name": "genic_downstream_transcript_variant",
+   "definition": "A variant that falls downstream of a transcript, but within the genic region of the gene due to alternately transcribed isoforms.",
+   "parents": [
+    {
+     "id": "SO:0001564",
+     "name": "gene_variant"
+    }
+   ],
+   "synonyms": [
+    "genic 3 prime transcript variant",
+    "genic 3' transcript variant",
+    "genic downstream transcript variant"
+   ]
+  },
+  {
+   "id": "SO:0002153",
+   "name": "genic_upstream_transcript_variant",
+   "definition": "A variant that falls upstream of a transcript, but within the genic region of the gene due to alternately transcribed isoforms.",
+   "parents": [
+    {
+     "id": "SO:0001564",
+     "name": "gene_variant"
+    }
+   ],
+   "synonyms": [
+    "genic 5 prime transcript variant",
+    "genic 5' transcript variant",
+    "genic upstream transcript variant"
+   ]
+  },
+  {
+   "id": "SO:0002160",
+   "name": "sequence_length_variant",
+   "definition": "A sequence variant that changes the length of one or more sequence features.",
+   "parents": [
+    {
+     "id": "SO:0001537",
+     "name": "structural_variant"
+    }
+   ],
+   "synonyms": [
+    "sequence length variant"
+   ]
+  },
+  {
+   "id": "SO:0002161",
+   "name": "short_tandem_repeat_change",
+   "definition": "A sequence variant where the copies of a short tandem repeat (STR) feature are either contracted or expanded.",
+   "parents": [
+    {
+     "id": "SO:0002160",
+     "name": "sequence_length_variant"
+    }
+   ],
+   "synonyms": [
+    "short tandem repeat change",
+    "str change"
+   ]
+  },
+  {
+   "id": "SO:0002162",
+   "name": "short_tandem_repeat_expansion",
+   "definition": "A short tandem repeat variant containing more repeat units than the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0002161",
+     "name": "short_tandem_repeat_change"
+    }
+   ],
+   "synonyms": [
+    "short tandem repeat expansion",
+    "str expansion"
+   ]
+  },
+  {
+   "id": "SO:0002163",
+   "name": "short_tandem_repeat_contraction",
+   "definition": "A short tandem repeat variant containing fewer repeat units than the reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0002161",
+     "name": "short_tandem_repeat_change"
+    }
+   ],
+   "synonyms": [
+    "short tandem repeat contraction",
+    "str contraction"
+   ]
+  },
+  {
+   "id": "SO:0002165",
+   "name": "trinucleotide_repeat_expansion",
+   "definition": "A short tandem repeat expansion with an increase in a sequence of three nucleotide units repeated in tandem compared to a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0002162",
+     "name": "short_tandem_repeat_expansion"
+    }
+   ],
+   "synonyms": [
+    "trinucleotide repeat expansion"
+   ]
+  },
+  {
+   "id": "SO:0002169",
+   "name": "splice_polypyrimidine_tract_variant",
+   "definition": "A sequence variant that falls in the polypyrimidine tract at 3' end of intron between 17 and 3 bases from the end (acceptor -3 to acceptor -17).",
+   "parents": [
+    {
+     "id": "SO:0001568",
+     "name": "splicing_variant"
+    }
+   ],
+   "synonyms": [
+    "splice polypyrimidine tract variant"
+   ]
+  },
+  {
+   "id": "SO:0002170",
+   "name": "splice_donor_region_variant",
+   "definition": "A sequence variant that falls in the region between the 3rd and 6th base after splice junction (5' end of intron).",
+   "parents": [
+    {
+     "id": "SO:0001630",
+     "name": "splice_region_variant"
+    }
+   ],
+   "synonyms": [
+    "splice donor region variant"
+   ]
+  },
+  {
+   "id": "SO:0002187",
+   "name": "HERV_insertion",
+   "definition": "An insertion of sequence from the HERV family of mobile elements with respect to a reference.",
+   "parents": [
+    {
+     "id": "SO:0001837",
+     "name": "mobile_element_insertion"
+    }
+   ],
+   "synonyms": [
+    "HERV insertion"
+   ]
+  },
+  {
+   "id": "SO:0002210",
+   "name": "presence_absence_variation",
+   "definition": "A variation qualifying the presence of a sequence in a genome which is entirely missing in another genome.",
+   "parents": [
+    {
+     "id": "SO:0001019",
+     "name": "copy_number_variation"
+    }
+   ],
+   "synonyms": [
+    "PAV",
+    "presence absence variation",
+    "presence-absence variation",
+    "presence-absence_variation",
+    "presence/absence variation",
+    "presence/absence_variation"
+   ]
+  },
+  {
+   "id": "SO:0002214",
+   "name": "redundant_inserted_stop_gained",
+   "definition": "A sequence variant whereby at least one base of a codon is changed, resulting in a stop codon inserted next to an existing stop codon. This leads to a polypeptide of the same length.",
+   "parents": [
+    {
+     "id": "SO:0001992",
+     "name": "nonsynonymous_variant"
+    }
+   ],
+   "synonyms": [
+    "redundant inserted stop gained"
+   ]
+  },
+  {
+   "id": "SO:0002217",
+   "name": "unspecified_indel",
+   "definition": "A sequence alteration which includes an insertion or a deletion. This describes a sequence length change when the direction of the change is unspecified or when such changes are pooled into one category.",
+   "parents": [
+    {
+     "id": "SO:0001059",
+     "name": "sequence_alteration"
+    }
+   ],
+   "synonyms": [
+    "insertion or deletion",
+    "unspecified indel"
+   ]
+  },
+  {
+   "id": "SO:0002218",
+   "name": "functionally_abnormal",
+   "definition": "A sequence variant in which the function of a gene product is altered with respect to a reference.",
+   "parents": [
+    {
+     "id": "SO:0001536",
+     "name": "functional_effect_variant"
+    }
+   ],
+   "synonyms": [
+    "function modified variant",
+    "function_modified_variant",
+    "functionally abnormal"
+   ]
+  },
+  {
+   "id": "SO:0002219",
+   "name": "functionally_normal",
+   "definition": "A sequence variant in which the function of a gene product is retained with respect to a reference.",
+   "parents": [
+    {
+     "id": "SO:0001536",
+     "name": "functional_effect_variant"
+    }
+   ],
+   "synonyms": [
+    "function retained variant",
+    "function_retained_variant",
+    "functionally normal"
+   ]
+  },
+  {
+   "id": "SO:0002220",
+   "name": "function_uncertain_variant",
+   "definition": "A sequence variant in which the function of a gene product is unknown with respect to a reference.",
+   "parents": [
+    {
+     "id": "SO:0001536",
+     "name": "functional_effect_variant"
+    }
+   ],
+   "synonyms": [
+    "function uncertain variant",
+    "function_uncertain_variant"
+   ]
+  },
+  {
+   "id": "SO:0002244",
+   "name": "partially_duplicated_transcript",
+   "definition": "A transcript which is partially duplicated due to duplication of DNA, leading to a new transcript that is only partial and likely nonfunctional.",
+   "parents": [
+    {
+     "id": "SO:0001576",
+     "name": "transcript_variant"
+    }
+   ],
+   "synonyms": [
+    "partially duplicated transcript"
+   ]
+  },
+  {
+   "id": "SO:0002245",
+   "name": "five_prime_duplicated_transcript",
+   "definition": "A partially_duplicated_transcript where the 5' end of the transcript is duplicated.",
+   "parents": [
+    {
+     "id": "SO:0002244",
+     "name": "partially_duplicated_transcript"
+    }
+   ],
+   "synonyms": [
+    "5' duplicated transcript",
+    "five prime duplicated transcript",
+    "five prime partially duplicated transcript"
+   ]
+  },
+  {
+   "id": "SO:0002246",
+   "name": "three_prime_duplicated_transcript",
+   "definition": "A partially_duplicated_transcript where the 3' end of the transcript is duplicated.",
+   "parents": [
+    {
+     "id": "SO:0002244",
+     "name": "partially_duplicated_transcript"
+    }
+   ],
+   "synonyms": [
+    "3' duplicated transcript",
+    "three prime duplicated transcript",
+    "three prime partially duplicated transcript"
+   ]
+  },
+  {
+   "id": "SO:0002314",
+   "name": "altered_gene_product_level",
+   "definition": "A sequence variant that alters the level or amount of gene product produced. This high level term can be applied where the direction of level change (increased vs decreased gene product level) is unknown or not confirmed.",
+   "parents": [
+    {
+     "id": "SO:0001536",
+     "name": "functional_effect_variant"
+    }
+   ],
+   "synonyms": [
+    "altered gene product level",
+    "altered transcription level",
+    "altered_transcription_level"
+   ]
+  },
+  {
+   "id": "SO:0002315",
+   "name": "increased_gene_product_level",
+   "definition": "A variant that increases the level or amount of gene product produced.",
+   "parents": [
+    {
+     "id": "SO:0002314",
+     "name": "altered_gene_product_level"
+    }
+   ],
+   "synonyms": [
+    "increased gene product level",
+    "increased transcription level",
+    "increased_transcription_level"
+   ]
+  },
+  {
+   "id": "SO:0002316",
+   "name": "decreased_gene_product_level",
+   "definition": "A sequence variant that decreases the level or amount of gene product produced.",
+   "parents": [
+    {
+     "id": "SO:0002314",
+     "name": "altered_gene_product_level"
+    }
+   ],
+   "synonyms": [
+    "decreased gene product level",
+    "decreased transcription level",
+    "decreased_transcription_level",
+    "reduced gene product level",
+    "reduced transcription level",
+    "reduced_gene_product_level",
+    "reduced_transcription_level"
+   ]
+  },
+  {
+   "id": "SO:0002317",
+   "name": "absent_gene_product",
+   "definition": "A sequence variant that results in no gene product.",
+   "parents": [
+    {
+     "id": "SO:0002055",
+     "name": "null_mutation"
+    },
+    {
+     "id": "SO:0002316",
+     "name": "decreased_gene_product_level"
+    }
+   ],
+   "synonyms": [
+    "absent gene product"
+   ]
+  },
+  {
+   "id": "SO:0002318",
+   "name": "altered_gene_product_sequence",
+   "definition": "A sequence variant that alters the sequence of a gene product.",
+   "parents": [
+    {
+     "id": "SO:0001536",
+     "name": "functional_effect_variant"
+    }
+   ],
+   "synonyms": [
+    "altered gene product structure"
+   ]
+  },
+  {
+   "id": "SO:0002319",
+   "name": "NMD_triggering_variant",
+   "definition": "A sequence variant that leads to a change in the location of a termination codon in a transcript that leads to nonsense-mediated decay (NMD). The change in location of a termination codon can be caused by several different types of sequence variants, including stop_gained (SO:0001587), frameshift_variant (SO:0001589), splice_donor_variant (SO:0001575), and splice_acceptor_variant (SO:0001574) types of variants.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "NMD triggering variant",
+    "nonsense-mediated decay triggering variant"
+   ]
+  },
+  {
+   "id": "SO:0002320",
+   "name": "NMD_escaping_variant",
+   "definition": "A sequence variant that leads to a change in the location of a termination codon in a transcript but allows the transcript to escape nonsense-mediated decay (NMD). The change in location of a termination codon can be caused by several different types of sequence variants, including stop_gained (SO:0001587), frameshift_variant (SO:0001589), splice_donor_variant (SO:0001575), and splice_acceptor_variant (SO:0001574) types of variants.",
+   "parents": [
+    {
+     "id": "SO:0002218",
+     "name": "functionally_abnormal"
+    }
+   ],
+   "synonyms": [
+    "NMD escaping variant",
+    "nonsense-mediated decay escaping variant"
+   ]
+  },
+  {
+   "id": "SO:0002321",
+   "name": "stop_gained_NMD_triggering",
+   "definition": "A stop_gained (SO:0001587) variant that is degraded by nonsense-mediated decay (NMD).",
+   "parents": [
+    {
+     "id": "SO:0001587",
+     "name": "stop_gained"
+    },
+    {
+     "id": "SO:0002319",
+     "name": "NMD_triggering_variant"
+    }
+   ],
+   "synonyms": [
+    "stop gained variant-nonsense-mediated decay triggering",
+    "stop gained-NMD triggering"
+   ]
+  },
+  {
+   "id": "SO:0002322",
+   "name": "stop_gained_NMD_escaping",
+   "definition": "A stop_gained (SO:0001587) variant that allows the transcript to escape nonsense-mediated decay (NMD).",
+   "parents": [
+    {
+     "id": "SO:0001587",
+     "name": "stop_gained"
+    },
+    {
+     "id": "SO:0002320",
+     "name": "NMD_escaping_variant"
+    }
+   ],
+   "synonyms": [
+    "stop gained variant-nonsense-mediated decay escaping",
+    "stop gained-NMD escaping"
+   ]
+  },
+  {
+   "id": "SO:0002323",
+   "name": "frameshift_variant_NMD_triggering",
+   "definition": "A frameshift_variant (SO:0001589) that is degraded by nonsense-mediated decay (NMD).",
+   "parents": [
+    {
+     "id": "SO:0001589",
+     "name": "frameshift_variant"
+    },
+    {
+     "id": "SO:0002319",
+     "name": "NMD_triggering_variant"
+    }
+   ],
+   "synonyms": [
+    "frameshift variant-NMD triggering",
+    "frameshift variant-nonsense-mediated decay triggering"
+   ]
+  },
+  {
+   "id": "SO:0002324",
+   "name": "frameshift_variant_NMD_escaping",
+   "definition": "A frameshift_variant (SO:0001589) that allows the transcript to escape nonsense-mediated decay (NMD).",
+   "parents": [
+    {
+     "id": "SO:0001589",
+     "name": "frameshift_variant"
+    },
+    {
+     "id": "SO:0002320",
+     "name": "NMD_escaping_variant"
+    }
+   ],
+   "synonyms": [
+    "frameshift variant-NMD escaping",
+    "frameshift variant-nonsense-mediated decay escaping"
+   ]
+  },
+  {
+   "id": "SO:0002325",
+   "name": "splice_donor_variant_NMD_triggering",
+   "definition": "A splice_donor_variant (SO:0001575) that is degraded by nonsense-mediated decay (NMD).",
+   "parents": [
+    {
+     "id": "SO:0001575",
+     "name": "splice_donor_variant"
+    },
+    {
+     "id": "SO:0002319",
+     "name": "NMD_triggering_variant"
+    }
+   ],
+   "synonyms": [
+    "splice donor variant-NMD triggering",
+    "splice donor variant-nonsense-mediated decay triggering"
+   ]
+  },
+  {
+   "id": "SO:0002326",
+   "name": "splice_donor_variant_NMD_escaping",
+   "definition": "A splice_donor_variant (SO:0001575) that allows the transcript to escape nonsense-mediated decay (NMD).",
+   "parents": [
+    {
+     "id": "SO:0001575",
+     "name": "splice_donor_variant"
+    },
+    {
+     "id": "SO:0002320",
+     "name": "NMD_escaping_variant"
+    }
+   ],
+   "synonyms": [
+    "splice donor variant-NMD escaping",
+    "splice donor variant-nonsense-mediated decay escaping"
+   ]
+  },
+  {
+   "id": "SO:0002327",
+   "name": "splice_acceptor_variant_NMD_triggering",
+   "definition": "A splice_acceptor_variant (SO:0001574) that is degraded by nonsense-mediated decay (NMD).",
+   "parents": [
+    {
+     "id": "SO:0001574",
+     "name": "splice_acceptor_variant"
+    },
+    {
+     "id": "SO:0002319",
+     "name": "NMD_triggering_variant"
+    }
+   ],
+   "synonyms": [
+    "splice acceptor variant-NMD triggering",
+    "splice acceptor variant-nonsense-mediated decay triggering"
+   ]
+  },
+  {
+   "id": "SO:0002328",
+   "name": "splice_acceptor_variant_NMD_escaping",
+   "definition": "A splice_acceptor_variant (SO:0001574) that allows the transcript to escape nonsense-mediated decay (NMD).",
+   "parents": [
+    {
+     "id": "SO:0001574",
+     "name": "splice_acceptor_variant"
+    },
+    {
+     "id": "SO:0002320",
+     "name": "NMD_escaping_variant"
+    }
+   ],
+   "synonyms": [
+    "splice acceptor variant-NMD escaping",
+    "splice acceptor variant-nonsense-mediated decay escaping"
+   ]
+  },
+  {
+   "id": "SO:0002385",
+   "name": "5_prime_UTR_uORF_variant",
+   "definition": "A 5' UTR variant within an upstream open reading frame.",
+   "parents": [
+    {
+     "id": "SO:0001623",
+     "name": "5_prime_UTR_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002386",
+   "name": "5_prime_UTR_uORF_stop_codon_variant",
+   "definition": "A 5' UTR variant where a stop codon in an upstream open reading frame is introduced, moved or lost.",
+   "parents": [
+    {
+     "id": "SO:0002385",
+     "name": "5_prime_UTR_uORF_variant"
+    }
+   ],
+   "synonyms": [
+    "uFrameshift"
+   ]
+  },
+  {
+   "id": "SO:0002387",
+   "name": "5_prime_UTR_uORF_frameshift_variant",
+   "definition": "A 5' UTR variant which disrupts the translation of an upstream open reading frame because the number of nucleotides inserted or deleted is not a multiple of three.",
+   "parents": [
+    {
+     "id": "SO:0002385",
+     "name": "5_prime_UTR_uORF_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002388",
+   "name": "5_prime_UTR_uORF_stop_codon_gain_variant",
+   "definition": "A 5' UTR variant where a premature stop codon is gained in an upstream open reading frame.",
+   "parents": [
+    {
+     "id": "SO:0002386",
+     "name": "5_prime_UTR_uORF_stop_codon_variant"
+    }
+   ],
+   "synonyms": [
+    "uSTOP_gained"
+   ]
+  },
+  {
+   "id": "SO:0002389",
+   "name": "5_prime_UTR_uORF_stop_codon_loss_variant",
+   "definition": "A 5' UTR variant where the stop codon of an upstream open reading frame is lost.",
+   "parents": [
+    {
+     "id": "SO:0002386",
+     "name": "5_prime_UTR_uORF_stop_codon_variant"
+    }
+   ],
+   "synonyms": [
+    "uSTOP_lost"
+   ]
+  },
+  {
+   "id": "SO:0002390",
+   "name": "pseudoexon_variant",
+   "definition": "Inclusion of a non-conserved, unannotated exon in the spliced transcript, as a consequence of a variant in the gene.",
+   "parents": [
+    {
+     "id": "SO:0001568",
+     "name": "splicing_variant"
+    }
+   ],
+   "synonyms": [
+    "included pseudoexon",
+    "pseudoexon"
+   ]
+  },
+  {
+   "id": "SO:0002391",
+   "name": "abolished_transcription_level_variant",
+   "definition": "Complete lack of transcription of a gene, as a consequence of a variant in the gene or a regulatory region.",
+   "parents": [
+    {
+     "id": "SO:0001541",
+     "name": "decreased_transcript_level_variant"
+    }
+   ],
+   "synonyms": [
+    "abolished transcription",
+    "abolished transcription level",
+    "abolished transcription level variant"
+   ]
+  },
+  {
+   "id": "SO:0002392",
+   "name": "increased_enzyme_activity_variant",
+   "definition": "An increase in the activity of an enzyme, as a result of a variant in the gene that encodes the enzyme or a regulatory region.",
+   "parents": [
+    {
+     "id": "SO:0001554",
+     "name": "polypeptide_function_variant"
+    }
+   ],
+   "synonyms": [
+    "increased enzyme activity",
+    "increased enzyme activity variant"
+   ]
+  },
+  {
+   "id": "SO:0002394",
+   "name": "decreased_enzyme_activity_variant",
+   "definition": "A decrease in the activity of an enzyme, as a result of a variant in the gene that encodes the enzyme or a regulatory region.",
+   "parents": [
+    {
+     "id": "SO:0001554",
+     "name": "polypeptide_function_variant"
+    }
+   ],
+   "synonyms": [
+    "decreased enzyme activity",
+    "decreased enzyme activity variant",
+    "reduced enzyme activity",
+    "reduced enzyme activity variant"
+   ]
+  },
+  {
+   "id": "SO:0002395",
+   "name": "lost_polypeptide",
+   "definition": "A complete loss of polypeptide (i.e. protein) expression, as a consequence of a variant in the gene.",
+   "parents": [
+    {
+     "id": "SO:0002317",
+     "name": "absent_gene_product"
+    }
+   ],
+   "synonyms": [
+    "absent polypeptide",
+    "absent protein",
+    "lost polypeptide",
+    "lost protein"
+   ]
+  },
+  {
+   "id": "SO:0002396",
+   "name": "decreased_polypeptide_level",
+   "definition": "A decrease in polypeptide (i.e. protein) expression, as a consequence of a variant in the gene.",
+   "parents": [
+    {
+     "id": "SO:0001555",
+     "name": "decreased_translational_product_level"
+    }
+   ],
+   "synonyms": [
+    "decreased popypeptide level",
+    "reduced protein expression",
+    "reduced protein level"
+   ]
+  },
+  {
+   "id": "SO:0002397",
+   "name": "cellular_mislocalization_variant",
+   "definition": "Trafficking of a polypeptide (i.e. protein) sequence to the wrong cellular location, as a consequence of a variant in the gene.",
+   "parents": [
+    {
+     "id": "SO:0001536",
+     "name": "functional_effect_variant"
+    }
+   ],
+   "synonyms": [
+    "cellular mislocalization",
+    "cellular mislocalization variant",
+    "defective subcellular localization"
+   ]
+  },
+  {
+   "id": "SO:0002398",
+   "name": "selenocysteine_gain",
+   "definition": "A sequence variant whereby at least one base of a codon is changed, resulting in a selenocysteine.",
+   "parents": [
+    {
+     "id": "SO:0002008",
+     "name": "rare_amino_acid_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002399",
+   "name": "inframe_unidirectional_gene_fusion",
+   "definition": "A sequence variant whereby two genes, on the same strand have become joined without a disruption of the translational reading frame, because the number of nucleotides between the reading frames of the joined genes is a multiple of three.",
+   "parents": [
+    {
+     "id": "SO:0002085",
+     "name": "unidirectional_gene_fusion"
+    }
+   ],
+   "synonyms": [
+    "inframe unidirectional gene fusion"
+   ]
+  },
+  {
+   "id": "SO:0002400",
+   "name": "frameshift_unidirectional_gene_fusion",
+   "definition": "A sequence variant whereby two genes, on the same strand have become joined with a disruption of the translational reading frame, because the number of nucleotides between the reading frames of the joined genes is not a multiple of three.",
+   "parents": [
+    {
+     "id": "SO:0002085",
+     "name": "unidirectional_gene_fusion"
+    }
+   ],
+   "synonyms": [
+    "frameshift unidirectional gene fusion"
+   ]
+  },
+  {
+   "id": "SO:0002401",
+   "name": "upstream_intergenic_fusion",
+   "definition": "A sequence variant whereby two genomic features have become joined with one breakend proximally upstream of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001628",
+     "name": "intergenic_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002402",
+   "name": "downstream_intergenic_fusion",
+   "definition": "A sequence variant whereby two genomic features have become joined with one breakend proximally downstream of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001628",
+     "name": "intergenic_variant"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002403",
+   "name": "unidirectional_intergenic_fusion",
+   "definition": "A sequence variant whereby two genes on the same strand have become joined such that the 5' breakend is intragenic and the 3' breakend lies proximally upstream of a gene such that it may potentially form a chimeric transcript.",
+   "parents": [
+    {
+     "id": "SO:0001564",
+     "name": "gene_variant"
+    },
+    {
+     "id": "SO:0001882",
+     "name": "feature_fusion"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002404",
+   "name": "five_prime_gene_fusion",
+   "definition": "A sequence variant whereby two genomic features have become joined with one breakend within the 5' end of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001564",
+     "name": "gene_variant"
+    },
+    {
+     "id": "SO:0001882",
+     "name": "feature_fusion"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:0002405",
+   "name": "three_prime_gene_fusion",
+   "definition": "A sequence variant whereby two genomic features have become joined with one breakend within the 3' end of a gene.",
+   "parents": [
+    {
+     "id": "SO:0001564",
+     "name": "gene_variant"
+    },
+    {
+     "id": "SO:0001882",
+     "name": "feature_fusion"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:1000002",
+   "name": "substitution",
+   "definition": "A sequence alteration where the length of the change in the variant is the same as that of the reference.",
+   "parents": [
+    {
+     "id": "SO:0001059",
+     "name": "sequence_alteration"
+    },
+    {
+     "id": "SO:0001411",
+     "name": "biological_region"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:1000005",
+   "name": "complex_substitution",
+   "definition": "When no simple or well defined DNA mutation event describes the observed DNA change, the keyword \"complex\" should be used. Usually there are multiple equally plausible explanations for the change.",
+   "parents": [
+    {
+     "id": "SO:1000002",
+     "name": "substitution"
+    }
+   ],
+   "synonyms": [
+    "complex substitution"
+   ]
+  },
+  {
+   "id": "SO:1000008",
+   "name": "point_mutation",
+   "definition": "A single nucleotide change which has occurred at the same position of a corresponding nucleotide in a reference sequence.",
+   "parents": [
+    {
+     "id": "SO:0001483",
+     "name": "SNV"
+    }
+   ],
+   "synonyms": [
+    "point mutation"
+   ]
+  },
+  {
+   "id": "SO:1000009",
+   "name": "transition",
+   "definition": "Change of a pyrimidine nucleotide, C or T, into an other pyrimidine nucleotide, or change of a purine nucleotide, A or G, into an other purine nucleotide.",
+   "parents": [
+    {
+     "id": "SO:0001483",
+     "name": "SNV"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:1000010",
+   "name": "pyrimidine_transition",
+   "definition": "A substitution of a pyrimidine, C or T, for another pyrimidine.",
+   "parents": [
+    {
+     "id": "SO:1000009",
+     "name": "transition"
+    }
+   ],
+   "synonyms": [
+    "pyrimidine transition"
+   ]
+  },
+  {
+   "id": "SO:1000011",
+   "name": "C_to_T_transition",
+   "definition": "A transition of a cytidine to a thymine.",
+   "parents": [
+    {
+     "id": "SO:1000010",
+     "name": "pyrimidine_transition"
+    }
+   ],
+   "synonyms": [
+    "C to T transition"
+   ]
+  },
+  {
+   "id": "SO:1000012",
+   "name": "C_to_T_transition_at_pCpG_site",
+   "definition": "The transition of cytidine to thymine occurring at a pCpG site as a consequence of the spontaneous deamination of 5'-methylcytidine.",
+   "parents": [
+    {
+     "id": "SO:1000011",
+     "name": "C_to_T_transition"
+    }
+   ],
+   "synonyms": [
+    "C to T transition at pCpG site"
+   ]
+  },
+  {
+   "id": "SO:1000013",
+   "name": "T_to_C_transition",
+   "definition": "A transition of a thymine to a cytidine.",
+   "parents": [
+    {
+     "id": "SO:1000010",
+     "name": "pyrimidine_transition"
+    }
+   ],
+   "synonyms": [
+    "T to C transition"
+   ]
+  },
+  {
+   "id": "SO:1000014",
+   "name": "purine_transition",
+   "definition": "A substitution of a purine, A or G, for another purine.",
+   "parents": [
+    {
+     "id": "SO:1000009",
+     "name": "transition"
+    }
+   ],
+   "synonyms": [
+    "purine transition"
+   ]
+  },
+  {
+   "id": "SO:1000015",
+   "name": "A_to_G_transition",
+   "definition": "A transition of an adenine to a guanine.",
+   "parents": [
+    {
+     "id": "SO:1000014",
+     "name": "purine_transition"
+    }
+   ],
+   "synonyms": [
+    "A to G transition"
+   ]
+  },
+  {
+   "id": "SO:1000016",
+   "name": "G_to_A_transition",
+   "definition": "A transition of a guanine to an adenine.",
+   "parents": [
+    {
+     "id": "SO:1000014",
+     "name": "purine_transition"
+    }
+   ],
+   "synonyms": [
+    "G to A transition"
+   ]
+  },
+  {
+   "id": "SO:1000017",
+   "name": "transversion",
+   "definition": "Change of a pyrimidine nucleotide, C or T, into a purine nucleotide, A or G, or vice versa.",
+   "parents": [
+    {
+     "id": "SO:0001483",
+     "name": "SNV"
+    }
+   ],
+   "synonyms": []
+  },
+  {
+   "id": "SO:1000018",
+   "name": "pyrimidine_to_purine_transversion",
+   "definition": "Change of a pyrimidine nucleotide, C or T, into a purine nucleotide, A or G.",
+   "parents": [
+    {
+     "id": "SO:1000017",
+     "name": "transversion"
+    }
+   ],
+   "synonyms": [
+    "pyrimidine to purine transversion"
+   ]
+  },
+  {
+   "id": "SO:1000019",
+   "name": "C_to_A_transversion",
+   "definition": "A transversion from cytidine to adenine.",
+   "parents": [
+    {
+     "id": "SO:1000018",
+     "name": "pyrimidine_to_purine_transversion"
+    }
+   ],
+   "synonyms": [
+    "C to A transversion"
+   ]
+  },
+  {
+   "id": "SO:1000020",
+   "name": "C_to_G_transversion",
+   "definition": "A transversion of a cytidine to a guanine.",
+   "parents": [
+    {
+     "id": "SO:1000018",
+     "name": "pyrimidine_to_purine_transversion"
+    }
+   ],
+   "synonyms": [
+    "C to G transversion"
+   ]
+  },
+  {
+   "id": "SO:1000021",
+   "name": "T_to_A_transversion",
+   "definition": "A transversion from T to A.",
+   "parents": [
+    {
+     "id": "SO:1000018",
+     "name": "pyrimidine_to_purine_transversion"
+    }
+   ],
+   "synonyms": [
+    "T to A transversion"
+   ]
+  },
+  {
+   "id": "SO:1000022",
+   "name": "T_to_G_transversion",
+   "definition": "A transversion from T to G.",
+   "parents": [
+    {
+     "id": "SO:1000018",
+     "name": "pyrimidine_to_purine_transversion"
+    }
+   ],
+   "synonyms": [
+    "T to G transversion"
+   ]
+  },
+  {
+   "id": "SO:1000023",
+   "name": "purine_to_pyrimidine_transversion",
+   "definition": "Change of a purine nucleotide, A or G , into a pyrimidine nucleotide C or T.",
+   "parents": [
+    {
+     "id": "SO:1000017",
+     "name": "transversion"
+    }
+   ],
+   "synonyms": [
+    "purine to pyrimidine transversion"
+   ]
+  },
+  {
+   "id": "SO:1000024",
+   "name": "A_to_C_transversion",
+   "definition": "A transversion from adenine to cytidine.",
+   "parents": [
+    {
+     "id": "SO:1000023",
+     "name": "purine_to_pyrimidine_transversion"
+    }
+   ],
+   "synonyms": [
+    "A to C transversion"
+   ]
+  },
+  {
+   "id": "SO:1000025",
+   "name": "A_to_T_transversion",
+   "definition": "A transversion from adenine to thymine.",
+   "parents": [
+    {
+     "id": "SO:1000023",
+     "name": "purine_to_pyrimidine_transversion"
+    }
+   ],
+   "synonyms": [
+    "A to T transversion"
+   ]
+  },
+  {
+   "id": "SO:1000026",
+   "name": "G_to_C_transversion",
+   "definition": "A transversion from guanine to cytidine.",
+   "parents": [
+    {
+     "id": "SO:1000023",
+     "name": "purine_to_pyrimidine_transversion"
+    }
+   ],
+   "synonyms": [
+    "G to C transversion"
+   ]
+  },
+  {
+   "id": "SO:1000027",
+   "name": "G_to_T_transversion",
+   "definition": "A transversion from guanine to thymine.",
+   "parents": [
+    {
+     "id": "SO:1000023",
+     "name": "purine_to_pyrimidine_transversion"
+    }
+   ],
+   "synonyms": [
+    "G to T transversion"
+   ]
+  },
+  {
+   "id": "SO:1000032",
+   "name": "delins",
+   "definition": "A sequence alteration which included an insertion and a deletion, affecting 2 or more bases.",
+   "parents": [
+    {
+     "id": "SO:0001059",
+     "name": "sequence_alteration"
+    }
+   ],
+   "synonyms": [
+    "deletion-insertion",
+    "indel"
+   ]
+  },
+  {
+   "id": "SO:1000035",
+   "name": "duplication",
+   "definition": "An insertion which derives from, or is identical in sequence to, nucleotides present at a known location in the genome.",
+   "parents": [
+    {
+     "id": "SO:0000667",
+     "name": "insertion"
+    }
+   ],
+   "synonyms": [
+    "nucleotide duplication",
+    "nucleotide_duplication"
+   ]
+  },
+  {
+   "id": "SO:1000036",
+   "name": "inversion",
+   "definition": "A continuous nucleotide sequence is inverted in the same position.",
+   "parents": [
+    {
+     "id": "SO:0001059",
+     "name": "sequence_alteration"
+    },
+    {
+     "id": "SO:0001411",
+     "name": "biological_region"
+    }
+   ],
+   "synonyms": [
+    "inversion"
+   ]
+  },
+  {
+   "id": "SO:1000039",
+   "name": "direct_tandem_duplication",
+   "definition": "A tandem duplication where the individual regions are in the same orientation.",
+   "parents": [
+    {
+     "id": "SO:1000173",
+     "name": "tandem_duplication"
+    }
+   ],
+   "synonyms": [
+    "direct tandem duplication"
+   ]
+  },
+  {
+   "id": "SO:1000040",
+   "name": "inverted_tandem_duplication",
+   "definition": "A tandem duplication where the individual regions are not in the same orientation.",
+   "parents": [
+    {
+     "id": "SO:1000173",
+     "name": "tandem_duplication"
+    }
+   ],
+   "synonyms": [
+    "inverted tandem duplication",
+    "mirror duplication"
+   ]
+  },
+  {
+   "id": "SO:1000043",
+   "name": "Robertsonian_fusion",
+   "definition": "A non reciprocal translocation whereby the participating chromosomes break at their centromeres and the long arms fuse to form a single chromosome with a single centromere.",
+   "parents": [
+    {
+     "id": "SO:1000044",
+     "name": "chromosomal_translocation"
+    }
+   ],
+   "synonyms": [
+    "centric-fusion translocations",
+    "Robertsonian fusion",
+    "whole-arm translocations"
+   ]
+  },
+  {
+   "id": "SO:1000044",
+   "name": "chromosomal_translocation",
+   "definition": "A chromosomal mutation. Rearrangements that alter the pairing of telomeres are classified as translocations.",
+   "parents": [
+    {
+     "id": "SO:0000199",
+     "name": "translocation"
+    },
+    {
+     "id": "SO:1000031",
+     "name": "interchromosomal_mutation"
+    }
+   ],
+   "synonyms": [
+    "(Drosophila)T",
+    "(fungi)T",
+    "chromosomal translocation"
+   ]
+  },
+  {
+   "id": "SO:1000048",
+   "name": "reciprocal_chromosomal_translocation",
+   "definition": "A chromosomal translocation with two breaks; two chromosome segments have simply been exchanged.",
+   "parents": [
+    {
+     "id": "SO:1000044",
+     "name": "chromosomal_translocation"
+    }
+   ],
+   "synonyms": [
+    "reciprocal chromosomal translocation"
+   ]
+  },
+  {
+   "id": "SO:1000147",
+   "name": "deficient_translocation",
+   "definition": "A chromosomal deletion whereby a translocation occurs in which one of the four broken ends loses a segment before re-joining.",
+   "parents": [
+    {
+     "id": "SO:1000029",
+     "name": "chromosomal_deletion"
+    },
+    {
+     "id": "SO:1000044",
+     "name": "chromosomal_translocation"
+    }
+   ],
+   "synonyms": [
+    "(Drosophila)Df",
+    "(Drosophila)DfT",
+    "deficient translocation"
+   ]
+  },
+  {
+   "id": "SO:1000148",
+   "name": "inversion_cum_translocation",
+   "definition": "A chromosomal translocation whereby the first two breaks are in the same chromosome, and the region between them is rejoined in inverted order to the other side of the first break, such that both sides of break one are present on the same chromosome. The remaining free ends are joined as a translocation with those resulting from the third break.",
+   "parents": [
+    {
+     "id": "SO:1000030",
+     "name": "chromosomal_inversion"
+    },
+    {
+     "id": "SO:1000044",
+     "name": "chromosomal_translocation"
+    }
+   ],
+   "synonyms": [
+    "(Drosophila)InT",
+    "(Drosophila)T",
+    "inversion cum translocation"
+   ]
+  },
+  {
+   "id": "SO:1000150",
+   "name": "cyclic_translocation",
+   "definition": "A chromosomal translocation whereby three breaks occurred in three different chromosomes. The centric segment resulting from the first break listed is joined to the acentric segment resulting from the second, rather than the third.",
+   "parents": [
+    {
+     "id": "SO:0002060",
+     "name": "interchromosomal_translocation"
+    }
+   ],
+   "synonyms": [
+    "cyclic translocation"
+   ]
+  },
+  {
+   "id": "SO:1000173",
+   "name": "tandem_duplication",
+   "definition": "A duplication consisting of 2 identical adjacent regions.",
+   "parents": [
+    {
+     "id": "SO:1000035",
+     "name": "duplication"
+    }
+   ],
+   "synonyms": [
+    "erverted",
+    "tandem duplication"
+   ]
+  }
+ ]
+}

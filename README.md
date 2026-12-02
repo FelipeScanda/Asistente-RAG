@@ -11,6 +11,7 @@ usando herramientas de recuperación:
 | `resumir_gen` | `catalog.py` | Conteos agregados de las variantes de un gen |
 | `listar_poblaciones` | `population_frequency.py` | Poblaciones, descripción, tamaño, si son internas o enmascaradas |
 | `consultar_release` | `catalog.py` | Versiones publicadas de la base |
+| `definir_termino_variante` | `sequence_ontology.py` | Definición oficial de Sequence Ontology de un tipo de variante o consecuencia (missense_variant, frameshift_variant, SNV...) |
 | `buscar_en_internet` | `web_search.py` | Literatura de PubMed (NCBI E-utilities) |
 
 Las herramientas solo consultan tablas de información genética. No acceden a
@@ -23,6 +24,12 @@ LangExtract extrae rsID, gen y cromosoma de la pregunta; los filtros
 explícitos que entrega el LLM tienen prioridad. El chat y LangExtract usan el
 mismo `OLLAMA_NUM_CTX` para que Ollama no recargue el modelo en cada llamada.
 
+El glosario de Sequence Ontology (`seeds/so_variant_terms.json`, términos
+que descienden de `sequence_variant` y `sequence_alteration`) se genera desde
+el archivo oficial `so.obo` con `python scripts/build_so_glossary.py` y se
+versiona en git. Es una fuente oficial: a diferencia de los datos de prueba,
+sí se usa en el clúster.
+
 La búsqueda semántica (`semantic_search.py`, base antigua `rag_demo`) está
 desconectada por ahora; se retomará más adelante.
 
@@ -33,10 +40,13 @@ desconectada por ahora; se retomará más adelante.
    ejecutan dos veces.
 2. `evidence.py` convierte cada resultado en una evidencia numerada `[n]`
    (texto con campos etiquetados, cita y clave para deduplicar) y limita el
-   texto que llega al LLM.
+   texto que llega al LLM. Una variante multialélica se presenta como un solo
+   registro, con sus anotaciones agrupadas por alelo.
 3. El LLM responde citando `[n]`. `finalize_answer` elimina citas inválidas o
    a evidencias de otras preguntas y agrega la sección "Referencias" desde el
-   código: el modelo no escribe referencias.
+   código: el modelo no escribe referencias. Si la respuesta no cita nada,
+   agrega "Fuentes consultadas". Antes, el código elimina las URL escritas
+   por el modelo y bloquea respuestas que reproducen el prompt del sistema.
 4. `turn_log.py` guarda el turno completo en `logs/turns.jsonl` (consulta,
    herramientas, evidencias, respuesta, citas, tiempos) para la evaluación
    con ASTRID. `turn_log.read_turns()` lo lee.

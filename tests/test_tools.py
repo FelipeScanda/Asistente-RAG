@@ -7,6 +7,7 @@ Las pruebas unitarias no necesitan servicios. Las de integración se omiten
 automáticamente si Ollama o la base GenomIA no están disponibles.
 """
 
+import json
 import os
 import tempfile
 import unittest
@@ -28,7 +29,13 @@ from evidence import (
     variant_evidence,
 )
 from population_frequency import build_privacy_notice, search_population_frequencies
-from search_variant import build_variant_conditions, search_structured, validate_question
+from search_variant import (
+    build_variant_conditions,
+    identifier_only,
+    normalize_explicit_filters,
+    search_structured,
+    validate_question,
+)
 from turn_log import append_turn, read_turns
 
 
@@ -96,6 +103,45 @@ class FilterBuilderTests(unittest.TestCase):
         _, parameters = build_variant_conditions({"chromosome": "MT"}, "af.variant_id")
         self.assertEqual(parameters, [["M", "MT"]])
 
+    def test_condition_rejects_identifiers_and_significance_terms(self):
+        for value in ("rs1800462", "pathogenic", "Likely pathogenic", "NM_000690.4:c.1510G>A"):
+            with self.assertRaises(ValueError, msg=value):
+                normalize_explicit_filters(identifier="rs1", condition=value)
+        filters = normalize_explicit_filters(condition="Type 2 diabetes mellitus")
+        self.assertEqual(filters, {"condition": "Type 2 diabetes mellitus"})
+
+    def test_identifier_only(self):
+        self.assertEqual(
+            identifier_only({"rs_id": "rs1", "clinical_significance": "pathogenic"}),
+            {"rs_id": "rs1"},
+        )
+        self.assertIsNone(identifier_only({"rs_id": "rs1"}))
+        self.assertIsNone(identifier_only({"gene": "LPL", "clinical_significance": "benign"}))
+
+
+class RelaxedSearchTests(unittest.TestCase):
+
+    ROW = {
+        "variant_id": "v1", "canonical_name": "X", "variant_type": "SNV", "status": "active",
+        "dbsnp_identifiers": ["rs1"], "placements": [], "annotations": [], "total_matches": 1,
+    }
+
+    def test_variant_is_shown_without_extra_filters(self):
+        calls = []
+
+        def fake_search(question, k=5, explicit=None):
+            calls.append(explicit)
+            return explicit, ([] if len(calls) == 1 else [self.ROW])
+
+        with mock.patch.object(rag, "search_structured", fake_search):
+            payload = json.loads(rag.buscar_estructuradamente.invoke(
+                {"identificador": "rs1", "significancia_clinica": "pathogenic"}
+            ))
+
+        self.assertEqual(calls[1], {"rs_id": "rs1"})
+        self.assertEqual(len(payload["evidence"]), 1)
+        self.assertIn("no cumple los filtros adicionales", payload["notes"][0])
+
 
 class PrivacyNoticeTests(unittest.TestCase):
 
@@ -145,6 +191,65 @@ class EvidenceTests(unittest.TestCase):
         })
         self.assertIn("v2", evidence["content"])
         self.assertIn("no informado", evidence["content"])
+
+    MULTIALLELIC_ROW = {
+        "variant_id": "v3", "canonical_name": "GENX c.1G>A", "variant_type": "SNV",
+        "status": "active", "dbsnp_identifiers": ["rs1"],
+        "placements": [
+            {"assembly": "GRCh38", "contig": "1", "start_pos": 10, "end_pos": 10,
+             "reference_allele": "G", "alternate_allele": "T", "is_canonical": False},
+            {"assembly": "GRCh38", "contig": "1", "start_pos": 10, "end_pos": 10,
+             "reference_allele": "G", "alternate_allele": "A", "is_canonical": True},
+        ],
+        "annotations": [
+            {"annotation_type": "functional_consequence", "allele": "T",
+             "consequence": "missense_variant", "source_name": "dbSNP", "source_version": "b157"},
+            {"annotation_type": "clinical_significance", "allele": "A",
+             "clinical_significance": "benign", "source_name": "ClinVar", "source_version": "b157"},
+            {"annotation_type": "functional_consequence", "allele": "A",
+             "consequence": "stop_gained", "source_name": "dbSNP", "source_version": "b157"},
+        ],
+    }
+
+    def test_multiallelic_variant_is_one_variant_grouped_by_allele(self):
+        content = variant_evidence(self.MULTIALLELIC_ROW)["content"]
+        self.assertIn("Es una sola variante (un registro) con 2 alelos alternativos", content)
+        self.assertIn("alelos alternativos A (canónico), T.", content)
+        self.assertEqual(content.count("Ubicación:"), 1)
+        allele_a = content[content.index("Alelo A:"):content.index("Alelo T:")]
+        allele_t = content[content.index("Alelo T:"):]
+        self.assertIn("benign", allele_a)
+        self.assertIn("stop_gained", allele_a)
+        self.assertIn("missense_variant", allele_t)
+        self.assertNotIn("benign", allele_t)
+        self.assertIn("Sin anotación de significancia clínica para este alelo.", allele_t)
+
+    def test_single_allele_variant_has_no_multiallelic_notice(self):
+        row = {**self.MULTIALLELIC_ROW,
+               "placements": self.MULTIALLELIC_ROW["placements"][1:],
+               "annotations": self.MULTIALLELIC_ROW["annotations"][1:]}
+        content = variant_evidence(row)["content"]
+        self.assertNotIn("una sola variante", content)
+        self.assertNotIn("Sin anotación de significancia", content)
+        self.assertIn("alelo alternativo A (canónico).", content)
+
+    def test_conditions_with_commas_are_quoted(self):
+        row = {**self.MULTIALLELIC_ROW, "annotations": [
+            {"annotation_type": "clinical_significance", "allele": "A",
+             "clinical_significance": "risk-factor", "source_name": "ClinVar",
+             "conditions": ["Pregnancy loss, recurrent, susceptibility to, 2", "Cerebral palsy"]},
+        ]}
+        content = variant_evidence(row)["content"]
+        self.assertIn("condiciones «Pregnancy loss, recurrent, susceptibility to, 2», «Cerebral palsy»", content)
+
+    def test_annotations_without_allele_are_kept(self):
+        row = {**self.MULTIALLELIC_ROW, "annotations": [
+            {"annotation_type": "functional_consequence", "consequence": "intron_variant",
+             "source_name": "dbSNP", "source_version": "b157"},
+        ]}
+        content = variant_evidence(row)["content"]
+        self.assertIn("Anotaciones sin alelo especificado: ", content)
+        self.assertIn("intron_variant", content)
 
     def test_pubmed_evidence_keeps_reference(self):
         evidence = pubmed_evidence({
