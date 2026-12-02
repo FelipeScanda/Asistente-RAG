@@ -4,6 +4,4 @@ CLAUDE.md
 .env
 venv
 logs
-seeds
-scripts
 evaluation/runs
