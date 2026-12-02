@@ -29,6 +29,21 @@ CHROMOSOME_PATTERN = re.compile(
 )
 GENE_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,63}")
 
+# Términos de significancia clínica de ClinVar (como los publica dbSNP) que se
+# aceptan como filtro. Cualquier otro valor se rechaza con un mensaje que
+# indica omitir el filtro: el modelo tendía a usarlo para *preguntar* la
+# significancia ("clinical-significance") y obtenía cero resultados.
+CLINICAL_SIGNIFICANCE_TERMS = {
+    "pathogenic", "likely-pathogenic", "pathogenic-low-penetrance", "low-penetrance",
+    "benign", "likely-benign", "uncertain-significance", "conflicting-interpretations-of-pathogenicity",
+    "risk-factor", "likely-risk-allele", "drug-response", "association", "protective", "affects",
+}
+CLINICAL_SIGNIFICANCE_SYNONYMS = {
+    "vus": "uncertain-significance",
+    "uncertain": "uncertain-significance",
+    "conflicting": "conflicting-interpretations-of-pathogenicity",
+}
+
 
 PROMPT = """
 Analiza la pregunta y extrae únicamente los datos que permitan buscar variantes
@@ -146,12 +161,21 @@ def normalize_explicit_filters(
             filters["identifier"] = identifier
 
     clinical_significance = _clean_text(clinical_significance, "significancia clínica")
+    if clinical_significance and re.search(r"[,;/]|\s(y|o|and|or)\s", clinical_significance):
+        raise ValueError(
+            "significancia_clinica acepta un solo término y sirve solo para filtrar "
+            "variantes (por ejemplo, 'variantes patogénicas'). Para conocer la "
+            "significancia clínica de una variante, omite este filtro y usa identificador."
+        )
     if clinical_significance:
         term = re.sub(r"[\s_]+", "-", clinical_significance.lower())
-        if not re.fullmatch(r"[a-z]+(?:-[a-z]+)*", term):
+        term = CLINICAL_SIGNIFICANCE_SYNONYMS.get(term, term)
+        if term not in CLINICAL_SIGNIFICANCE_TERMS:
             raise ValueError(
-                "La significancia clínica debe ser un término de ClinVar, por "
-                "ejemplo pathogenic, likely-pathogenic, benign o drug-response."
+                f"'{clinical_significance}' no es un término de significancia clínica de "
+                f"ClinVar ({', '.join(sorted(CLINICAL_SIGNIFICANCE_TERMS))}). Este filtro "
+                "solo sirve para filtrar variantes; para conocer la significancia "
+                "clínica de una variante, omite este filtro y usa identificador."
             )
         filters["clinical_significance"] = term
 
@@ -386,7 +410,10 @@ def merge_filters(question, explicit=None):
     explícitos del LLM. Los explícitos tienen prioridad."""
 
     explicit = explicit or {}
-    filters = extract_filters(question)
+    # Sin texto de pregunta (el LLM entregó solo filtros explícitos) no hay
+    # nada que extraer con LangExtract.
+    has_question = isinstance(question, str) and question.strip()
+    filters = extract_filters(question) if has_question else {}
 
     # Si el LLM entrega un identificador o una región, el rsID o cromosoma que
     # LangExtract encuentre en la pregunta podría contradecirlos.

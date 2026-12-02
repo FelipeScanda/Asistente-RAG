@@ -132,6 +132,9 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("individuos analizados (sample_count): 40", evidence["content"])
         self.assertIn("8.75 %", evidence["content"])
         self.assertIn("enmascarada", evidence["content"])
+        self.assertIn("proporción de copias del alelo, no de personas", evidence["content"])
+        self.assertIn("Personas portadoras del alelo (heterocigotos + homocigotos): 7 de 40 individuos (17.50 %)",
+                      evidence["content"])
         self.assertIsNone(evidence["url"])
 
     def test_variant_evidence_handles_missing_values(self):
@@ -149,6 +152,7 @@ class EvidenceTests(unittest.TestCase):
             "reference": "Autor A. T. J. 2020. PMID: 123. https://pubmed.ncbi.nlm.nih.gov/123/",
         })
         self.assertEqual(evidence["key"], "pubmed:123")
+        self.assertIn("Artículo: T. Revista", evidence["content"])
         self.assertIn("PMID: 123", evidence["citation"])
 
 

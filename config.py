@@ -58,7 +58,7 @@ MAX_TOOL_ROUNDS = _get_int("GENOMIA_MAX_TOOL_ROUNDS", 2)
 
 # Control de contexto: caracteres por evidencia y total de evidencias nuevas
 # que se entregan al LLM en una misma pregunta.
-MAX_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_EVIDENCE_CHARS", 1200)
+MAX_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_EVIDENCE_CHARS", 2000)
 MAX_TURN_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_TURN_EVIDENCE_CHARS", 8000)
 
 # Registro de turnos para evaluación (ASTRID). Vacío desactiva el registro.

@@ -131,7 +131,9 @@ Cómo responder:
 - No escribas una sección de referencias ni enlaces: el sistema agrega
   automáticamente las referencias de las evidencias que cites.
 - Respeta las etiquetas de los datos: no confundas alelos totales analizados
-  con individuos analizados. Las comparaciones de frecuencia son descriptivas:
+  con individuos analizados, ni la frecuencia alélica (proporción de copias del
+  alelo) con el porcentaje de personas portadoras; para personas usa el dato
+  de portadores si está disponible. Las comparaciones de frecuencia son descriptivas:
   no afirmes que una diferencia es estadísticamente significativa.
 - Si una herramienta devuelve un error, informa que no se pudo consultar esa
   fuente y no completes la respuesta con conocimiento propio.
@@ -162,7 +164,7 @@ def total_matches(rows):
 
 @tool(parse_docstring=True)
 def buscar_estructuradamente(
-    consulta: str,
+    consulta: str | None = None,
     gen: str | None = None,
     cromosoma: str | None = None,
     inicio: int | None = None,
@@ -179,15 +181,15 @@ def buscar_estructuradamente(
     Todos los filtros se combinan con Y.
 
     Args:
-        consulta: Pregunta del usuario, tal como la escribió.
+        consulta: Pregunta del usuario, tal como la escribió (recomendado).
         gen: Símbolo del gen, por ejemplo LPL o BRCA1.
         cromosoma: Cromosoma (1-22, X, Y o MT). Obligatorio si se usa inicio o fin.
         inicio: Posición inicial de la región en GRCh38 (1-based).
         fin: Posición final de la región en GRCh38 (1-based).
         identificador: rsID, HGVS (por ejemplo NM_007294.4:c.66dup) u otro identificador.
-        significancia_clinica: Término de ClinVar en inglés, por ejemplo pathogenic, likely-pathogenic, benign, risk-factor o drug-response.
-        condicion: Enfermedad o rasgo en inglés, como aparece en ClinVar, por ejemplo thrombophilia o hereditary breast ovarian cancer.
-        consecuencia: Consecuencia funcional (Sequence Ontology), por ejemplo missense_variant, stop_gained o frameshift_variant.
+        significancia_clinica: Solo para FILTRAR por una significancia (por ejemplo, "variantes patogénicas de BRCA1"). Un único término de ClinVar en inglés: pathogenic, likely-pathogenic, benign, risk-factor o drug-response. Para conocer la significancia de una variante, no uses este filtro: basta con identificador.
+        condicion: Solo para FILTRAR por una enfermedad o rasgo, en inglés como en ClinVar (por ejemplo thrombophilia). Para conocer las condiciones de una variante, basta con identificador.
+        consecuencia: Solo para FILTRAR por una consecuencia (Sequence Ontology), por ejemplo missense_variant, stop_gained o frameshift_variant.
         limite: Número máximo de variantes a devolver (1 a 50).
     """
 
@@ -206,7 +208,7 @@ def buscar_estructuradamente(
 
 @tool(parse_docstring=True)
 def consultar_frecuencia_poblacional(
-    consulta: str,
+    consulta: str | None = None,
     identificador: str | None = None,
     gen: str | None = None,
     poblacion: str | None = None,
@@ -217,7 +219,7 @@ def consultar_frecuencia_poblacional(
     Úsala para preguntas de frecuencia o prevalencia de una variante.
 
     Args:
-        consulta: Pregunta del usuario, tal como la escribió.
+        consulta: Pregunta del usuario, tal como la escribió (recomendado).
         identificador: rsID o HGVS de la variante. Obligatorio en preguntas de seguimiento ("¿y su frecuencia?"): usa la variante mencionada antes en la conversación.
         gen: Símbolo del gen, para frecuencias de todas sus variantes.
         poblacion: Código exacto de la población (por ejemplo SYN_CHL_SUR); si se omite, busca en todas.
@@ -255,9 +257,9 @@ def consultar_frecuencia_poblacional(
 
 @tool(parse_docstring=True)
 def comparar_frecuencias(
-    consulta: str,
     poblacion_a: str,
     poblacion_b: str,
+    consulta: str | None = None,
     identificador: str | None = None,
     gen: str | None = None,
     limite: int = 10,
@@ -269,7 +271,7 @@ def comparar_frecuencias(
     en ambas poblaciones.
 
     Args:
-        consulta: Pregunta del usuario, tal como la escribió.
+        consulta: Pregunta del usuario, tal como la escribió (recomendado).
         poblacion_a: Código exacto de la primera población, por ejemplo SYN_CHL.
         poblacion_b: Código exacto de la población de referencia, por ejemplo GNOMAD_GENOMES.
         identificador: rsID o HGVS de la variante. Obligatorio en preguntas de seguimiento ("compárala con..."): usa la variante mencionada antes en la conversación.
@@ -461,7 +463,12 @@ def render_tool_result(tool_name, payload, delivered, omitted):
     """Texto que recibe el LLM: evidencias numeradas y avisos."""
 
     if payload.get("error"):
-        return f"Error en {tool_name}: {payload['error']}"
+        return (
+            f"Error en {tool_name}: {payload['error']}\n"
+            "No hay evidencias de esta llamada. Corrige los argumentos y vuelve a "
+            "intentarlo, o informa que no pudiste obtener el dato. No respondas "
+            "con conocimiento propio."
+        )
 
     lines = [f"Resultado de {tool_name}."]
 

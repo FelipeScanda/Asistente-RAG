@@ -75,6 +75,17 @@ class ExplicitFilterTests(unittest.TestCase):
             with self.subTest(arguments=arguments), self.assertRaises(ValueError):
                 normalize_explicit_filters(**arguments)
 
+    def test_significance_filter_accepts_only_clinvar_terms(self):
+        self.assertEqual(normalize_explicit_filters(clinical_significance="VUS"),
+                         {"clinical_significance": "uncertain-significance"})
+        with self.assertRaisesRegex(ValueError, "omite este filtro"):
+            normalize_explicit_filters(clinical_significance="clinical-significance")
+
+    def test_significance_filter_rejects_lists(self):
+        for value in ("pathogenic, benign", "pathogenic y benign", "pathogenic/benign"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "omite este filtro"):
+                normalize_explicit_filters(clinical_significance=value)
+
     def test_single_position_region(self):
         filters = normalize_explicit_filters(chromosome="8", start=19962213)
         self.assertEqual((filters["start"], filters["end"]), (19962213, 19962213))
@@ -213,6 +224,24 @@ class NewToolTests(unittest.TestCase):
                  "poblacion_b": "GNOMAD_GENOMES", "identificador": "rs671"},
             ))
         self.assertEqual(compare.call_args.kwargs["explicit"], {"rs_id": "rs671"})
+
+    def test_error_result_forbids_internal_knowledge(self):
+        rendered = rag.render_tool_result("x", {"error": "falló"}, [], 0)
+        self.assertIn("No respondas con conocimiento propio", rendered)
+
+    def test_tools_work_without_question_text(self):
+        with mock.patch("rag.search_population_frequencies", return_value=({}, [])) as search:
+            payload = rag.run_tool(tool_call(
+                "consultar_frecuencia_poblacional", {"identificador": "rs671"},
+            ))
+        self.assertNotIn("error", payload)
+        self.assertIsNone(search.call_args.args[0])
+
+    def test_merge_filters_skips_extraction_without_question(self):
+        with mock.patch("search_variant.extract_filters") as extract:
+            filters = merge_filters(None, {"rs_id": "rs671"})
+        extract.assert_not_called()
+        self.assertEqual(filters, {"rs_id": "rs671"})
 
     def test_unknown_gene_summary(self):
         with mock.patch("rag.gene_summary", return_value=None):

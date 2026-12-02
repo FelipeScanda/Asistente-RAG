@@ -136,6 +136,25 @@ def variant_evidence(row):
     }
 
 
+def _carriers_text(row):
+    """Personas portadoras (heterocigotos + homocigotos), si hay datos.
+
+    El modelo confundía "frecuencia alélica 14 %" con "14 % de las personas";
+    entregar el número de portadores evita que tenga que calcularlo.
+    """
+
+    homozygotes = row.get("homozygote_count")
+    heterozygotes = row.get("heterozygote_count")
+    individuals = row.get("sample_count")
+    if homozygotes is None or heterozygotes is None or not individuals:
+        return ""
+    carriers = homozygotes + heterozygotes
+    return (
+        f"Personas portadoras del alelo (heterocigotos + homocigotos): {carriers} de "
+        f"{individuals} individuos ({carriers / individuals * 100:.2f} %). "
+    )
+
+
 def frequency_evidence(row):
     """Convierte una fila de ``search_population_frequencies`` en evidencia.
 
@@ -160,14 +179,17 @@ def frequency_evidence(row):
         if row.get("release_name") else NOT_REPORTED
     )
 
+    carriers = _carriers_text(row)
     content = (
         f"Frecuencia alélica de la variante {label} en la población {population}. "
-        f"Alelo {_value(row.get('allele'))}: frecuencia {_frequency_text(row.get('allele_frequency'))}; "
+        f"Alelo {_value(row.get('allele'))}: frecuencia alélica (proporción de copias "
+        f"del alelo, no de personas) {_frequency_text(row.get('allele_frequency'))}; "
         f"copias del alelo observadas (allele_count): {_value(row.get('allele_count'))}; "
         f"alelos totales analizados (allele_number): {_value(row.get('allele_number'))}; "
         f"individuos analizados (sample_count): {_value(row.get('sample_count'))}; "
         f"homocigotos: {_value(row.get('homozygote_count'))}; "
         f"heterocigotos: {_value(row.get('heterozygote_count'))}. "
+        f"{carriers}"
         f"Fuente: {source}. Release: {release}."
     )
 
@@ -187,8 +209,9 @@ def frequency_evidence(row):
 def pubmed_evidence(source):
     """Convierte un artículo de ``search_pubmed`` en evidencia."""
 
+    title = (source.get("title") or "").rstrip(". ") or None
     content = (
-        f"Artículo: {_value(source.get('title'))}. "
+        f"Artículo: {_value(title)}. "
         f"Revista: {_value(source.get('journal'))}. "
         f"Fecha: {_value(source.get('publication_date'))}. "
         f"Resumen: {source.get('abstract') or 'sin resumen disponible'}"
