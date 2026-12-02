@@ -18,7 +18,7 @@ from evaluation.metrics import (
     refusal_confusion,
     refusal_correct,
 )
-from evaluation.report import score_run
+from evaluation.report import expected_tools_used, score_run
 from evaluation.run_queries import group_units, select_items
 
 
@@ -144,6 +144,15 @@ class ScoreTests(unittest.TestCase):
         self.assertFalse(rows["F-001"]["refusal_correct"])
         self.assertEqual(rows["A-001"]["cf"], 1.0)
         self.assertTrue(rows["A-001"]["expected_tools_used"])
+
+
+class ExpectedToolsTests(unittest.TestCase):
+
+    def test_alternatives(self):
+        self.assertTrue(expected_tools_used([["a", "b"]], ["b"]))
+        self.assertFalse(expected_tools_used(["a", "c"], ["a"]))
+        self.assertTrue(expected_tools_used(["a", ["b", "c"]], ["a", "c"]))
+        self.assertIsNone(expected_tools_used([], ["a"]))
 
 
 class RunnerTests(unittest.TestCase):

@@ -3,7 +3,6 @@
 from search_variant import (
     build_variant_conditions,
     connect,
-    extract_filters,
     merge_filters,
     published_frequency_condition,
     published_variant_condition,
@@ -108,15 +107,17 @@ def available_populations(filters):
             return [row["code"] for row in cur.fetchall()]
 
 
-def search_population_frequencies(question, population=None, k=20):
+def search_population_frequencies(question, population=None, k=20, explicit=None):
     """Busca frecuencias alélicas por variante y población.
 
     ``population`` acepta opcionalmente un código estable (por ejemplo,
     SYN_CHL_SUR) o el nombre de una población. Si se omite, busca en todas las
-    poblaciones disponibles para las variantes encontradas.
+    poblaciones disponibles para las variantes encontradas. ``explicit``
+    contiene filtros validados (por ejemplo, la variante de un turno anterior
+    que el LLM entrega en una pregunta de seguimiento).
     """
 
-    filters = extract_filters(question)
+    filters = merge_filters(question, explicit)
     if not filters:
         return filters, []
 

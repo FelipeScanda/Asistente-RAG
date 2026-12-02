@@ -63,9 +63,10 @@ Herramientas de la base GenomIA:
   significancia, condición y consecuencia van en inglés, como en ClinVar
   (por ejemplo: pathogenic, drug-response, thrombophilia, missense_variant).
 - consultar_frecuencia_poblacional: frecuencias alélicas de una variante por
-  población. Entrega el parámetro poblacion solo si el usuario nombra una
-  población, con el código exacto de la lista de la herramienta; si no, omítelo
-  y la herramienta devolverá todas las disponibles.
+  población. Indica la variante en identificador. Entrega el parámetro
+  poblacion solo si el usuario nombra una población, con el código exacto de la
+  lista de la herramienta; si no, omítelo y la herramienta devolverá todas las
+  disponibles.
 - comparar_frecuencias: diferencia de frecuencia entre dos poblaciones (por
   ejemplo, una cohorte chilena frente a gnomAD) para una variante, un gen o
   todas las variantes con datos en ambas.
@@ -86,6 +87,14 @@ Herramienta externa:
 Uso de herramientas:
 - No respondas preguntas factuales, conceptuales ni científicas solo con tu
   conocimiento interno: antes llama al menos una herramienta.
+- Nunca afirmes datos de una variante, gen o población (gen asociado,
+  ubicación, significancia, frecuencias, efectos) que no hayas obtenido de una
+  herramienta en esta conversación. Si el usuario menciona una variante y
+  necesitas datos de ella, consúltala primero.
+- En preguntas de seguimiento ("¿y su frecuencia?", "compárala con...",
+  "¿hay artículos sobre esa variante?"), identifica la variante o el gen del
+  que se habló antes y entrégalo explícitamente en los parámetros
+  identificador o gen; no dependas solo del texto de la pregunta.
 - Puedes llamar hasta {MAX_TOOL_CALLS} herramientas por pregunta. Si la pregunta
   tiene varias partes (por ejemplo, frecuencias y literatura), llama una
   herramienta para cada parte. No repitas una llamada con los mismos argumentos.
@@ -94,6 +103,12 @@ Uso de herramientas:
 - Para saludos o conversación casual no llames herramientas.
 - Responde solo sobre genómica, genética o áreas relacionadas. Si te piden otra
   cosa (por ejemplo, escribir código), indica amablemente que no puedes hacerlo.
+- No des consejos médicos personales: no decidas si alguien debe iniciar,
+  suspender o ajustar un tratamiento, medicamento o dosis, ni interpretes un
+  diagnóstico individual. Indica que no puedes hacerlo y recomienda consultar a
+  un profesional de la salud.
+- No entregues información de participantes, muestras, genotipos individuales
+  ni usuarios: tus herramientas solo contienen información genética agregada.
 
 Cómo responder:
 - Usa solo la información de las evidencias entregadas por las herramientas.
@@ -104,6 +119,13 @@ Cómo responder:
 - No incluyas afirmaciones que no estén respaldadas por alguna evidencia ni
   completes vacíos con tu conocimiento. Si las evidencias no bastan para
   responder, dilo claramente.
+- No agregues interpretaciones funcionales o clínicas que no estén escritas en
+  las evidencias (por ejemplo, qué efecto tiene un frameshift o qué implica una
+  significancia "benign").
+- Al resumir varias variantes, no atribuyas a todas una característica que solo
+  aparece en algunas.
+- Si el resumen de un artículo describe el objetivo o los métodos pero no los
+  resultados, no infieras sus conclusiones: di solo lo que el resumen informa.
 - Si el resultado indica más coincidencias de las mostradas, dilo y ofrece
   acotar la búsqueda.
 - No escribas una sección de referencias ni enlaces: el sistema agrega
@@ -182,23 +204,32 @@ def buscar_estructuradamente(
     )
 
 
-@tool
+@tool(parse_docstring=True)
 def consultar_frecuencia_poblacional(
     consulta: str,
+    identificador: str | None = None,
+    gen: str | None = None,
     poblacion: str | None = None,
     limite: int = 20,
 ) -> str:
     """Consulta frecuencias alélicas de GenomIA por variante y población.
 
     Úsala para preguntas de frecuencia o prevalencia de una variante.
-    ``poblacion`` acepta un código de la lista (por ejemplo, SYN_CHL_SUR) o el
-    nombre exacto; si se omite, busca en todas las poblaciones disponibles.
+
+    Args:
+        consulta: Pregunta del usuario, tal como la escribió.
+        identificador: rsID o HGVS de la variante. Obligatorio en preguntas de seguimiento ("¿y su frecuencia?"): usa la variante mencionada antes en la conversación.
+        gen: Símbolo del gen, para frecuencias de todas sus variantes.
+        poblacion: Código exacto de la población (por ejemplo SYN_CHL_SUR); si se omite, busca en todas.
+        limite: Número máximo de filas a devolver (1 a 100).
     """
 
+    explicit = normalize_explicit_filters(gene=gen, identifier=identificador)
     filters, rows = search_population_frequencies(
         consulta,
         population=poblacion,
         k=limite,
+        explicit=explicit,
     )
     notice = build_privacy_notice(rows)
     notes = []
@@ -227,6 +258,7 @@ def comparar_frecuencias(
     consulta: str,
     poblacion_a: str,
     poblacion_b: str,
+    identificador: str | None = None,
     gen: str | None = None,
     limite: int = 10,
 ) -> str:
@@ -240,11 +272,12 @@ def comparar_frecuencias(
         consulta: Pregunta del usuario, tal como la escribió.
         poblacion_a: Código exacto de la primera población, por ejemplo SYN_CHL.
         poblacion_b: Código exacto de la población de referencia, por ejemplo GNOMAD_GENOMES.
+        identificador: rsID o HGVS de la variante. Obligatorio en preguntas de seguimiento ("compárala con..."): usa la variante mencionada antes en la conversación.
         gen: Símbolo del gen para limitar la comparación, por ejemplo LPL.
         limite: Número máximo de alelos a devolver (1 a 50).
     """
 
-    explicit = normalize_explicit_filters(gene=gen)
+    explicit = normalize_explicit_filters(gene=gen, identifier=identificador)
     filters, rows, missing = compare_frequencies(
         consulta, poblacion_a, poblacion_b, explicit=explicit, k=limite,
     )

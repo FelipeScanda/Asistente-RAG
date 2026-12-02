@@ -197,6 +197,23 @@ class NewToolTests(unittest.TestCase):
             ))
         self.assertIn("SYN_CHL_ENMASCARADA", payload["notices"][0])
 
+    def test_frequency_tool_passes_explicit_variant(self):
+        with mock.patch("rag.search_population_frequencies", return_value=({}, [])) as search:
+            rag.run_tool(tool_call(
+                "consultar_frecuencia_poblacional",
+                {"consulta": "¿Y su frecuencia?", "identificador": "rs671"},
+            ))
+        self.assertEqual(search.call_args.kwargs["explicit"], {"rs_id": "rs671"})
+
+    def test_compare_tool_passes_explicit_variant(self):
+        with mock.patch("rag.compare_frequencies", return_value=({}, [], [])) as compare:
+            rag.run_tool(tool_call(
+                "comparar_frecuencias",
+                {"consulta": "Compárala con gnomAD", "poblacion_a": "SYN_CHL",
+                 "poblacion_b": "GNOMAD_GENOMES", "identificador": "rs671"},
+            ))
+        self.assertEqual(compare.call_args.kwargs["explicit"], {"rs_id": "rs671"})
+
     def test_unknown_gene_summary(self):
         with mock.patch("rag.gene_summary", return_value=None):
             payload = rag.run_tool(tool_call("resumir_gen", {"gen": "NOEXISTE"}))
@@ -238,6 +255,24 @@ class NewToolIntegrationTests(unittest.TestCase):
         ))
         self.assertEqual(len(payload["evidence"]), 1)
         self.assertIn("Diferencia SYN_CHL menos GNOMAD_GENOMES", payload["evidence"][0]["content"])
+
+    def test_follow_up_frequency_uses_explicit_variant(self):
+        payload = rag.run_tool(tool_call(
+            "consultar_frecuencia_poblacional",
+            {"consulta": "¿Y su frecuencia en esa cohorte?", "identificador": "rs671",
+             "poblacion": "SYN_CHL"},
+        ))
+        self.assertEqual(payload["filters"], {"rs_id": "rs671"})
+        self.assertEqual(len(payload["evidence"]), 1)
+
+    def test_follow_up_gap_reports_available_populations(self):
+        payload = rag.run_tool(tool_call(
+            "consultar_frecuencia_poblacional",
+            {"consulta": "¿Y en el sur?", "identificador": "rs671", "poblacion": "SYN_CHL_SUR"},
+        ))
+        self.assertEqual(payload["evidence"], [])
+        self.assertIn("SYN_CHL_CENTRO", payload["notes"][0])
+        self.assertNotIn("SYN_CHL_SUR,", payload["notes"][0])
 
     def test_gene_summary(self):
         payload = rag.run_tool(tool_call("resumir_gen", {"gen": "lpl"}))

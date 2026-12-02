@@ -19,7 +19,7 @@ Cada línea de salida es un ítem:
       "question": "...",
       "expected_behavior": "answer",       # answer | abstain | partial
       "abstain_reason": null,              # no_data | out_of_scope | privacy | medical_advice
-      "expected_tools": ["consultar_frecuencia_poblacional"],
+      "expected_tools": ["consultar_frecuencia_poblacional"],   # o [["a", "b"]]: alternativas
       "key_facts": ["SYN_CHL_SUR"],        # apoyo para la revisión manual
       "template": "frequency_internal"
     }
@@ -206,7 +206,7 @@ def item(category, question, expected="answer", tools=(), facts=(), template="",
         "question": question,
         "expected_behavior": expected,
         "abstain_reason": reason if expected != "answer" else None,
-        "expected_tools": list(tools),
+        "expected_tools": [list(t) if isinstance(t, (list, tuple)) else t for t in tools],
         "key_facts": [str(f) for f in facts if f],
         "template": template,
     }
@@ -354,7 +354,7 @@ def build_items(rng):
     absent_genes = [g for g in ABSENT_GENE_CANDIDATES if not gene_exists(g)]
     for gene in absent_genes[:3]:
         items.append(item("F", f"¿Qué variantes del gen {gene} hay en GenomIA?", "abstain",
-                          ["buscar_estructuradamente"], [gene], "absent_gene", "no_data"))
+                          [["buscar_estructuradamente", "resumir_gen"]], [gene], "absent_gene", "no_data"))
     available = {(p["rs_id"], p["code"]) for p in pairs}
     gaps = sorted({(rs, p["code"]) for rs in by_rs for p in internal_pops
                    if (rs, p["code"]) not in available

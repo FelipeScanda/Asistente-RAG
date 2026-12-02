@@ -37,6 +37,16 @@ SAMPLE_SEED = 2026
 HUMAN_COLUMNS = ["human_context_relevance", "human_refusal", "human_faithful", "human_notes"]
 
 
+def expected_tools_used(expected, called):
+    """Cada elemento de ``expected`` es una herramienta o una lista de
+    alternativas válidas; se cumple si se usó al menos una de cada grupo."""
+
+    if not expected:
+        return None
+    groups = [group if isinstance(group, list) else [group] for group in expected]
+    return all(any(tool in called for tool in group) for group in groups)
+
+
 def automatic_metrics(item, record):
     """Métricas que no requieren juez, obtenidas del registro del turno."""
 
@@ -44,7 +54,7 @@ def automatic_metrics(item, record):
     expected = item.get("expected_tools") or []
     return {
         "tools_called": called,
-        "expected_tools_used": all(tool in called for tool in expected) if expected else None,
+        "expected_tools_used": expected_tools_used(expected, called),
         "no_tools_when_expected_none": (not called) if not expected else None,
         "tool_errors": sum(1 for call in record.get("tool_calls", []) if call.get("status") == "error"),
         "evidence_count": len(record.get("evidence", [])),
