@@ -79,6 +79,7 @@ class JudgeExportTests(unittest.TestCase):
 
     def test_references_are_removed(self):
         self.assertEqual(answer_without_references("Dato [1].\n\nReferencias:\n[1] X"), "Dato [1].")
+        self.assertEqual(answer_without_references("Dato.\n\nFuentes consultadas:\n- X"), "Dato.")
 
     def test_context_joins_tool_texts(self):
         record = {"tool_calls": [{"name": "a", "result_text": "uno"}, {"name": "b", "result_text": "dos"}]}

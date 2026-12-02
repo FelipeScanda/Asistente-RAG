@@ -190,6 +190,69 @@ def normalize_explicit_filters(
     return filters
 
 
+CONDITION_STOPWORDS = {
+    "a", "an", "and", "by", "due", "for", "in", "of", "on", "or", "the", "to", "with",
+    "con", "de", "del", "el", "en", "la", "las", "los", "por", "y",
+}
+
+
+def condition_patterns(text):
+    """Patrones de palabra para buscar una condición sin exigir la frase exacta.
+
+    Cada palabra se reduce a un prefijo (se quitan hasta 3 letras finales,
+    mínimo 5) y debe aparecer al inicio de una palabra del nombre de la
+    condición. Así "familial hyperinsulinism" encuentra "Hyperinsulinemic
+    hypoglycemia, familial, 2". Las palabras solo contienen [a-z0-9], por lo
+    que los patrones son seguros como expresión regular.
+    """
+
+    patterns = []
+    for token in re.findall(r"[a-z0-9]+", text.lower()):
+        if token in CONDITION_STOPWORDS:
+            continue
+        if token.isdigit():
+            patterns.append(rf"\m{token}\M")
+        else:
+            prefix = token if len(token) < 6 else token[:max(5, len(token) - 3)]
+            patterns.append(rf"\m{prefix}")
+    return patterns
+
+
+def similar_conditions(text, limit=5):
+    """Condiciones de la base parecidas a ``text`` (para sugerirlas al LLM)."""
+
+    import difflib
+
+    patterns = condition_patterns(text) or [re.escape(text.lower())]
+    visible = published_variant_condition("va.variant_id")
+    sql = f"""
+        SELECT DISTINCT condition_name
+        FROM variant_annotation va
+        CROSS JOIN LATERAL jsonb_array_elements_text(
+            CASE WHEN jsonb_typeof(va.payload->'conditions') = 'array'
+                 THEN va.payload->'conditions' ELSE '[]'::jsonb END
+        ) AS condition_name
+        WHERE condition_name ~* ANY(%s) AND {visible}
+        LIMIT 2000
+    """
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, [patterns])
+            candidates = [row["condition_name"] for row in cur.fetchall()]
+
+    query = text.lower()
+    # \\m y \\M son límites de palabra de PostgreSQL; en Python es \\b.
+    python_patterns = [re.compile(p.replace("\\m", r"\b").replace("\\M", r"\b"), re.IGNORECASE)
+                       for p in patterns]
+    candidates.sort(
+        key=lambda name: (
+            -sum(bool(pattern.search(name)) for pattern in python_patterns),
+            -difflib.SequenceMatcher(None, query, name.lower()).ratio(),
+        )
+    )
+    return candidates[:limit]
+
+
 def like_pattern(text):
     """Patrón ILIKE que trata %, _ y \\ del usuario como texto literal."""
 
@@ -351,10 +414,12 @@ def build_variant_conditions(filters, variant_column):
                          THEN va_cond.payload->'conditions' ELSE '[]'::jsonb END
                 ) AS condition_name
                 WHERE va_cond.variant_id = {variant_column}
-                  AND condition_name ILIKE %s
+                  AND condition_name ~* ALL(%s)
             )"""
         )
-        parameters.append(like_pattern(filters["condition"]))
+        parameters.append(
+            condition_patterns(filters["condition"]) or [re.escape(filters["condition"].lower())]
+        )
 
     if "consequence" in filters:
         conditions.append(

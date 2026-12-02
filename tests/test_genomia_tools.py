@@ -24,6 +24,7 @@ from evidence import (
 )
 from search_variant import (
     build_variant_conditions,
+    condition_patterns,
     like_pattern,
     merge_filters,
     normalize_explicit_filters,
@@ -109,7 +110,14 @@ class ConditionBuilderTests(unittest.TestCase):
         self.assertNotIn("NM_1", sql)
         self.assertIn("(^|-)pathogenic(-|$)", parameters)
         self.assertIn(44_910_000, parameters)
-        self.assertIn("%thrombophilia%", parameters)
+        self.assertIn([r"\mthrombophi"], parameters)
+
+    def test_condition_patterns_use_word_prefixes(self):
+        self.assertEqual(condition_patterns("familial hyperinsulinism"),
+                         [r"\mfamil", r"\mhyperinsulin"])
+        self.assertEqual(condition_patterns("type 2 diabetes"),
+                         [r"\mtype", r"\m2\M", r"\mdiabe"])
+        self.assertEqual(condition_patterns("of the"), [])
 
     def test_explicit_identifier_replaces_extracted_rs(self):
         with mock.patch("search_variant.extract_filters", return_value={"rs_id": "rs1", "gene": "LPL"}):
@@ -229,6 +237,12 @@ class NewToolTests(unittest.TestCase):
         rendered = rag.render_tool_result("x", {"error": "falló"}, [], 0)
         self.assertIn("No respondas con conocimiento propio", rendered)
 
+    def test_condition_without_results_suggests_similar(self):
+        with mock.patch("rag.search_structured", return_value=({"condition": "x"}, [])), \
+                mock.patch("rag.similar_conditions", return_value=["Cond A", "Cond B"]):
+            payload = rag.run_tool(tool_call("buscar_estructuradamente", {"condicion": "x"}))
+        self.assertIn("Condiciones parecidas en la base: Cond A; Cond B", payload["notes"][0])
+
     def test_tools_work_without_question_text(self):
         with mock.patch("rag.search_population_frequencies", return_value=({}, [])) as search:
             payload = rag.run_tool(tool_call(
@@ -302,6 +316,12 @@ class NewToolIntegrationTests(unittest.TestCase):
         self.assertEqual(payload["evidence"], [])
         self.assertIn("SYN_CHL_CENTRO", payload["notes"][0])
         self.assertNotIn("SYN_CHL_SUR,", payload["notes"][0])
+
+    def test_condition_search_tolerates_different_wording(self):
+        names, _ = self.structured("hiperinsulinismo familiar", condicion="familial hyperinsulinism")
+        self.assertEqual(names, ["KCNJ11 c.67A>G (p.K23E)"])
+        names, _ = self.structured("toxicidad de warfarina", condicion="warfarin response - Toxicity")
+        self.assertEqual(names, ["NC_000016.10:g.31096368C>T"])
 
     def test_gene_summary(self):
         payload = rag.run_tool(tool_call("resumir_gen", {"gen": "lpl"}))

@@ -429,13 +429,37 @@ REFERENCES_HEADING = re.compile(
 )
 
 
-def finalize_answer(text, registry, allowed_ids=None):
+MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\((?:https?://|www\.)[^)\s]*\)")
+BARE_URL = re.compile(r"(?:https?://|www\.)[^\s)\]]+")
+CONSULTED_HEADING = "Fuentes consultadas"
+MAX_CONSULTED_SOURCES = 5
+
+
+def strip_urls(text):
+    """Elimina los enlaces que escribe el modelo; devuelve (texto, cantidad).
+
+    Las URL válidas las agrega el código en "Referencias". El modelo llegó a
+    inventar enlaces a revistas (DOI inexistentes), por lo que no se confía
+    en ningún enlace escrito por él.
+    """
+
+    count = len(MARKDOWN_LINK.findall(text))
+    text = MARKDOWN_LINK.sub(r"\1", text)
+    count += len(BARE_URL.findall(text))
+    text = BARE_URL.sub("", text)
+    return text, count
+
+
+def finalize_answer(text, registry, allowed_ids=None, consulted_ids=None):
     """Valida las citas [n] y agrega las referencias desde el registro.
 
     - Elimina cualquier sección de referencias escrita por el modelo.
     - Quita las citas a números que no existen en el registro o que no están
       en ``allowed_ids`` (si se entrega).
     - Agrega una sección "Referencias" solo con las evidencias citadas.
+    - Si no cita ninguna evidencia pero el turno consultó algunas
+      (``consulted_ids``), agrega "Fuentes consultadas" para que el usuario
+      sepa de dónde proviene la respuesta.
 
     Devuelve (respuesta_final, ids_citados, ids_inválidos).
     """
@@ -472,5 +496,14 @@ def finalize_answer(text, registry, allowed_ids=None):
                 reference += f" {item['url']}"
             references.append(reference)
         text += "\n\nReferencias:\n" + "\n".join(references)
+    elif consulted_ids:
+        citations = list(dict.fromkeys(
+            registry.get(number)["citation"] for number in sorted(consulted_ids)
+            if registry.get(number) is not None
+        ))
+        lines = citations[:MAX_CONSULTED_SOURCES]
+        if len(citations) > MAX_CONSULTED_SOURCES:
+            lines.append(f"... y {len(citations) - MAX_CONSULTED_SOURCES} fuentes más.")
+        text += f"\n\n{CONSULTED_HEADING}:\n" + "\n".join(f"- {line}" for line in lines)
 
     return text, sorted(cited), invalid

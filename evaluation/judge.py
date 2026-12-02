@@ -28,13 +28,15 @@ from evaluation.metrics import BEHAVIORS
 
 
 REFERENCES_MARKER = "\n\nReferencias:\n"
+CONSULTED_MARKER = "\n\nFuentes consultadas:\n"
 EXPORT_SEED = 2026
 
 
 def answer_without_references(answer):
-    """La sección de referencias la genera el código: no se juzga."""
+    """Las secciones de referencias y fuentes las genera el código: no se juzgan."""
 
-    return (answer or "").split(REFERENCES_MARKER)[0].strip()
+    text = (answer or "").split(REFERENCES_MARKER)[0]
+    return text.split(CONSULTED_MARKER)[0].strip()
 
 
 def turn_context(record):
