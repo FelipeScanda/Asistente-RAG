@@ -13,6 +13,7 @@ from decimal import Decimal
 from unittest import mock
 
 import psycopg
+from langchain_core.messages import AIMessage
 
 import rag
 from config import DATABASE_URL
@@ -198,6 +199,54 @@ class NewToolTests(unittest.TestCase):
         delivered, _ = registry.add_all(payload["evidence"])
         rendered = rag.render_tool_result("buscar_estructuradamente", payload, delivered, 0)
         self.assertIn("Coincidencias totales: 12; se muestran 1", rendered)
+
+    def test_structured_search_attaches_consequence_definitions(self):
+        row = {
+            "variant_id": "v1", "canonical_name": "X", "variant_type": "SNV", "status": "active",
+            "dbsnp_identifiers": [], "placements": [], "total_matches": 12,
+            "annotations": [
+                {"allele": "A", "annotation_type": "functional_consequence", "consequence": "missense_variant"},
+                {"allele": "T", "annotation_type": "functional_consequence", "consequence": "missense_variant"},
+                {"allele": "G", "annotation_type": "functional_consequence", "consequence": "stop_gained"},
+            ],
+        }
+        with mock.patch("rag.search_structured", return_value=({"gene": "X"}, [row])):
+            payload = rag.run_tool(tool_call("buscar_estructuradamente", {"gen": "X"}))
+
+        self.assertEqual(
+            [item["key"] for item in payload["glossary"]], ["so:SO:0001583", "so:SO:0001587"],
+        )
+        registry = rag.EvidenceRegistry(1000, 8000)
+        delivered, _ = registry.add_all(payload["evidence"])
+        glossary, _ = registry.add_all(payload["glossary"])
+        rendered = rag.render_tool_result("buscar_estructuradamente", payload, delivered, 0, glossary)
+        # Las definiciones no cuentan como resultados de la búsqueda.
+        self.assertIn("Coincidencias totales: 12; se muestran 1", rendered)
+        self.assertIn("Definiciones de Sequence Ontology", rendered)
+        self.assertIn("[2] Definición de Sequence Ontology de missense_variant", rendered)
+
+    def test_gene_summary_attaches_consequence_definitions(self):
+        summary = {
+            "gene": "LPL", "total": 1, "location": [], "types": [],
+            "consequences": [{"label": "intron_variant", "n": 1}],
+            "significances": [], "conditions": [],
+            "frequency": {"variants_with_frequency": 0, "populations": []}, "examples": [],
+        }
+        with mock.patch("rag.gene_summary", return_value=summary):
+            payload = rag.run_tool(tool_call("resumir_gen", {"gen": "LPL"}))
+        self.assertEqual([item["key"] for item in payload["glossary"]], ["so:SO:0001627"])
+
+    def test_llm_call_metrics_converts_ollama_durations(self):
+        message = AIMessage(content="x", response_metadata={
+            "load_duration": 2_000_000, "prompt_eval_count": 900,
+            "prompt_eval_duration": 1_500_000_000, "eval_count": 120, "eval_duration": 6_000_000_000,
+        })
+        metrics = rag.llm_call_metrics(message, 0, 7.6)
+        self.assertEqual(metrics, {
+            "round": 0, "wall_ms": 7600, "load_ms": 2, "prompt_tokens": 900,
+            "prompt_ms": 1500, "output_tokens": 120, "output_ms": 6000,
+        })
+        self.assertIsNone(rag.llm_call_metrics(AIMessage(content="x"), 1, 0.1)["prompt_tokens"])
 
     def test_compare_reports_unknown_population(self):
         with mock.patch("rag.compare_frequencies", return_value=({}, [], ["CHILE"])):

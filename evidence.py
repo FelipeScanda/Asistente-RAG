@@ -447,28 +447,37 @@ def release_evidence(row):
     }
 
 
-def ontology_evidence(term, parents, version):
+def ontology_evidence(term, parents, version, compact=False):
     """Definición oficial de un término de Sequence Ontology.
 
     La definición se entrega textual y en inglés para que el modelo no la
     reformule con su conocimiento; puede traducirla conservando el original.
+    ``compact`` omite términos padre y sinónimos: es la forma breve que se
+    adjunta a los resultados de variantes y genes.
     """
 
-    parent_texts = []
-    for parent in parents:
-        text = f"{parent['name']} ({parent['id']})"
-        if parent.get("definition"):
-            text += f', definido como "{parent["definition"]}"'
-        parent_texts.append(text)
+    if compact:
+        content = (
+            f"Definición de Sequence Ontology de {term['name']} ({term['id']}), "
+            f'en inglés: "{term["definition"]}" '
+            f"Fuente: Sequence Ontology, versión {_value(version)}."
+        )
+    else:
+        parent_texts = []
+        for parent in parents:
+            text = f"{parent['name']} ({parent['id']})"
+            if parent.get("definition"):
+                text += f', definido como "{parent["definition"]}"'
+            parent_texts.append(text)
 
-    synonyms = ", ".join(term.get("synonyms") or []) or "ninguno"
-    content = (
-        f"Término de Sequence Ontology {term['name']} ({term['id']}). "
-        f'Definición oficial (en inglés): "{term["definition"]}" '
-        f"Es un tipo de: {'; '.join(parent_texts) or NOT_REPORTED}. "
-        f"Sinónimos en SO: {synonyms}. "
-        f"Fuente: Sequence Ontology, versión {_value(version)}."
-    )
+        synonyms = ", ".join(term.get("synonyms") or []) or "ninguno"
+        content = (
+            f"Término de Sequence Ontology {term['name']} ({term['id']}). "
+            f'Definición oficial (en inglés): "{term["definition"]}" '
+            f"Es un tipo de: {'; '.join(parent_texts) or NOT_REPORTED}. "
+            f"Sinónimos en SO: {synonyms}. "
+            f"Fuente: Sequence Ontology, versión {_value(version)}."
+        )
     return {
         "key": f"so:{term['id']}",
         "source_type": "sequence_ontology",

@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import rag  # noqa: E402
 from build_so_glossary import build_glossary, parse_obo  # noqa: E402
 from evidence import ontology_evidence  # noqa: E402
-from sequence_ontology import lookup_term, parent_definitions, term_key  # noqa: E402
+from sequence_ontology import glossary_for, lookup_term, parent_definitions, term_key  # noqa: E402
 
 
 OBO = r'''format-version: 1.2
@@ -112,6 +112,17 @@ class LookupTests(unittest.TestCase):
             self.assertTrue(terms, text)
             self.assertTrue(terms[0]["definition"], text)
 
+    def test_glossary_for_deduplicates_and_skips_unknown(self):
+        terms, version = glossary_for(
+            ["missense_variant", None, "", "missense", "no_existe_xyz", "stop_gained"]
+        )
+        self.assertEqual([t["name"] for t in terms], ["missense_variant", "stop_gained"])
+        self.assertTrue(version)
+
+    def test_glossary_for_respects_limit(self):
+        terms, _ = glossary_for(DATABASE_TERMS, limit=2)
+        self.assertEqual(len(terms), 2)
+
     def test_glossary_file_is_versioned_with_source(self):
         glossary = json.loads((ROOT / "seeds" / "so_variant_terms.json").read_text())
         self.assertEqual(glossary["source"], "Sequence Ontology")
@@ -128,6 +139,13 @@ class OntologyEvidenceTests(unittest.TestCase):
         self.assertIn("nonsynonymous_variant (SO:0001992)", evidence["content"])
         self.assertEqual(evidence["url"], "https://purl.obolibrary.org/obo/SO_0001583")
         self.assertIn("Sequence Ontology", evidence["citation"])
+
+    def test_compact_evidence_keeps_only_definition(self):
+        terms, _, version = lookup_term("missense")
+        evidence = ontology_evidence(terms[0], parent_definitions(terms[0]), version, compact=True)
+        self.assertIn(f'"{terms[0]["definition"]}"', evidence["content"])
+        self.assertNotIn("nonsynonymous_variant", evidence["content"])
+        self.assertEqual(evidence["key"], "so:SO:0001583")
 
     def test_tool_reports_unknown_term(self):
         payload = json.loads(rag.definir_termino_variante.invoke({"termino": "pathogenic"}))

@@ -22,6 +22,8 @@ from config import SO_GLOSSARY_PATH
 
 MAX_TERMS = 3
 MAX_SUGGESTIONS = 5
+# Máximo de definiciones adjuntas a un resultado (limita el contexto).
+MAX_GLOSSARY_TERMS = 4
 # Prefijos que el modelo suele anteponer ("variante missense", "variant_...").
 LEADING_WORDS = ("variante_de_", "variante_", "variant_")
 
@@ -85,6 +87,30 @@ def lookup_term(text):
     names = {term_key(term["name"]): term["name"] for term in terms.values()}
     close = difflib.get_close_matches(key, list(names), n=MAX_SUGGESTIONS, cutoff=0.6)
     return [], [names[match] for match in close], glossary["data_version"]
+
+
+def glossary_for(labels, limit=MAX_GLOSSARY_TERMS):
+    """Términos de SO de las etiquetas dadas (por ejemplo, consecuencias).
+
+    Se usa para adjuntar automáticamente la definición de las consecuencias
+    que aparecen en un resultado: así, si el modelo explica qué es un
+    missense_variant, lo hace con una fuente citable. Omite etiquetas vacías
+    o desconocidas y no repite términos. Devuelve (términos, versión).
+    """
+
+    glossary, _, _ = load_glossary()
+    found = []
+    seen = set()
+    for label in labels:
+        if len(found) >= limit:
+            break
+        if not label or not term_key(label):
+            continue
+        terms, _, _ = lookup_term(label)
+        if terms and terms[0]["id"] not in seen:
+            seen.add(terms[0]["id"])
+            found.append(terms[0])
+    return found, glossary["data_version"]
 
 
 def parent_definitions(term):

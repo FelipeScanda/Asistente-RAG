@@ -41,7 +41,11 @@ desconectada por ahora; se retomará más adelante.
 2. `evidence.py` convierte cada resultado en una evidencia numerada `[n]`
    (texto con campos etiquetados, cita y clave para deduplicar) y limita el
    texto que llega al LLM. Una variante multialélica se presenta como un solo
-   registro, con sus anotaciones agrupadas por alelo.
+   registro, con sus anotaciones agrupadas por alelo. Los resultados de
+   `buscar_estructuradamente` y `resumir_gen` adjuntan la definición breve de
+   Sequence Ontology de cada consecuencia presente (hasta 4), como evidencias
+   citables aparte: si el modelo explica qué es un missense_variant, lo hace
+   con la definición oficial y no con su conocimiento interno.
 3. El LLM responde citando `[n]`. `finalize_answer` elimina citas inválidas o
    a evidencias de otras preguntas y agrega la sección "Referencias" desde el
    código: el modelo no escribe referencias. Si la respuesta no cita nada,
@@ -49,7 +53,9 @@ desconectada por ahora; se retomará más adelante.
    por el modelo y bloquea respuestas que reproducen el prompt del sistema.
 4. `turn_log.py` guarda el turno completo en `logs/turns.jsonl` (consulta,
    herramientas, evidencias, respuesta, citas, tiempos) para la evaluación
-   con ASTRID. `turn_log.read_turns()` lo lee.
+   con ASTRID. `turn_log.read_turns()` lo lee. Cada llamada al LLM queda en
+   `llm_calls` con sus tokens de entrada y salida y los tiempos que informa
+   Ollama (`load_ms` alto indica que el modelo se recargó).
 
 ## Configuración
 

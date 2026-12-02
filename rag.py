@@ -52,7 +52,7 @@ from search_variant import (
     search_structured,
     similar_conditions,
 )
-from sequence_ontology import lookup_term, parent_definitions
+from sequence_ontology import glossary_for, lookup_term, parent_definitions
 from turn_log import append_turn
 from web_search import search_pubmed
 
@@ -136,12 +136,20 @@ Cómo responder:
 - Después de cada afirmación factual, cita la evidencia que la respalda, por
   ejemplo [1] o [1, 3]. Cita solo evidencias que contengan explícitamente esa
   información y que hayas recibido en la pregunta actual.
+- Cita también en listas y fichas: cada viñeta con datos termina con su cita,
+  por ejemplo "- Tipo: SNV [1]".
 - No incluyas afirmaciones que no estén respaldadas por alguna evidencia ni
   completes vacíos con tu conocimiento. Si las evidencias no bastan para
   responder, dilo claramente.
-- No agregues interpretaciones funcionales o clínicas que no estén escritas en
-  las evidencias (por ejemplo, qué efecto tiene un frameshift o qué implica una
-  significancia "benign").
+- No agregues explicaciones ni interpretaciones que no estén escritas en las
+  evidencias: ni el efecto de una consecuencia (salvo la definición de
+  Sequence Ontology entregada, citándola), ni qué implica una significancia
+  como "benign", ni descripciones de enfermedades o rasgos, ni el nombre
+  completo de un gen si no aparece en las evidencias.
+- Si el usuario pide bibliografía, artículos o literatura, enumera cada
+  artículo encontrado con su título, revista y año, y su cita.
+- Si te piden los elementos con mayor o menor valor, respeta el orden de las
+  evidencias y no omitas elementos intermedios.
 - Al resumir varias variantes, no atribuyas a todas una característica que solo
   aparece en algunas.
 - Si el resumen de un artículo describe el objetivo o los métodos pero no los
@@ -173,8 +181,11 @@ Cómo responder:
   privacidad:", agrega a tu respuesta una línea que comience con "Aviso de
   privacidad:" y lo explique. Si no la contiene, no escribas avisos de
   privacidad.
-- Mantén los nombres de condiciones, genes y consecuencias tal como aparecen en
-  las evidencias; si los traduces, conserva el original entre paréntesis.
+- Copia los nombres de condiciones tal como aparecen entre «» en las
+  evidencias: en inglés, completos y sin dividirlos (por ejemplo, «OBESITY
+  (BMIQ14), SUSCEPTIBILITY TO» es una sola condición). No los traduzcas.
+- Mantén los nombres de genes y consecuencias tal como aparecen en las
+  evidencias.
 """.strip()
 
 PROMPT_VERSION = hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:12]
@@ -222,6 +233,18 @@ def tool_payload(filters=None, evidence=None, notices=None, error=None, **extra)
 
 def total_matches(rows):
     return rows[0]["total_matches"] if rows else 0
+
+
+def consequence_glossary(labels):
+    """Definiciones breves de SO para las consecuencias de un resultado.
+
+    En la evaluación, el modelo explicaba consecuencias ("missense: cambia un
+    aminoácido") sin llamar a definir_termino_variante; con la definición
+    oficial adjunta, esa explicación queda respaldada y se puede citar.
+    """
+
+    terms, version = glossary_for(labels)
+    return [ontology_evidence(term, [], version, compact=True) for term in terms]
 
 
 @tool(parse_docstring=True)
@@ -285,11 +308,16 @@ def buscar_estructuradamente(
         # El modelo decía "varias variantes" cuando había una sola con varios
         # alelos; el conteo explícito evita esa confusión.
         notes.append(f"Variantes distintas encontradas: {total_matches(rows)}.")
+    consequences = [
+        annotation.get("consequence")
+        for row in rows for annotation in (row.get("annotations") or [])
+    ]
     return tool_payload(
         filters,
         [variant_evidence(row) for row in rows],
         notes=notes,
         total_matches=total_matches(rows),
+        glossary=consequence_glossary(consequences),
     )
 
 
@@ -403,7 +431,11 @@ def resumir_gen(gen: str) -> str:
             {"gene": gen.strip().upper()},
             notes=[f"El gen {gen} no tiene variantes en GenomIA."],
         )
-    return tool_payload({"gene": summary["gene"]}, [gene_summary_evidence(summary)])
+    return tool_payload(
+        {"gene": summary["gene"]},
+        [gene_summary_evidence(summary)],
+        glossary=consequence_glossary(row["label"] for row in summary["consequences"]),
+    )
 
 
 @tool
@@ -575,8 +607,12 @@ def describe_filters(filters):
     return ", ".join(f"{key}={value}" for key, value in filters.items() if value)
 
 
-def render_tool_result(tool_name, payload, delivered, omitted):
-    """Texto que recibe el LLM: evidencias numeradas y avisos."""
+def render_tool_result(tool_name, payload, delivered, omitted, glossary=()):
+    """Texto que recibe el LLM: evidencias numeradas, glosario y avisos.
+
+    ``glossary`` son las definiciones de SO adjuntas; van aparte para no
+    contarlas como resultados de la búsqueda ("se muestran N").
+    """
 
     if payload.get("error"):
         return (
@@ -598,6 +634,13 @@ def render_tool_result(tool_name, payload, delivered, omitted):
     else:
         lines.append("Sin resultados.")
 
+    if glossary:
+        lines.append(
+            "Definiciones de Sequence Ontology de las consecuencias anteriores "
+            "(si explicas qué significa una consecuencia, usa solo esto y cítalo):"
+        )
+        lines.extend(f"[{item['id']}] {item['content']}" for item in glossary)
+
     if omitted:
         lines.append(f"Se omitieron {omitted} resultados por el límite de contexto.")
 
@@ -612,6 +655,31 @@ def render_tool_result(tool_name, payload, delivered, omitted):
 
     lines.extend(f"Aviso de privacidad: {notice}" for notice in payload.get("notices", []))
     return "\n".join(lines)
+
+
+def llm_call_metrics(message, round_number, seconds):
+    """Tokens y tiempos de una llamada al LLM (para analizar la latencia).
+
+    Ollama informa las duraciones en nanosegundos en ``response_metadata``;
+    ``load_ms`` alto indica que el modelo se recargó (por ejemplo, por un
+    num_ctx distinto entre llamadas).
+    """
+
+    meta = getattr(message, "response_metadata", None) or {}
+
+    def ms(key):
+        value = meta.get(key)
+        return round(value / 1e6) if isinstance(value, (int, float)) else None
+
+    return {
+        "round": round_number,
+        "wall_ms": round(seconds * 1000),
+        "load_ms": ms("load_duration"),
+        "prompt_tokens": meta.get("prompt_eval_count"),
+        "prompt_ms": ms("prompt_eval_duration"),
+        "output_tokens": meta.get("eval_count"),
+        "output_ms": ms("eval_duration"),
+    }
 
 
 def call_signature(tool_call):
@@ -644,6 +712,7 @@ def answer_question(query, session):
         "prompt_version": PROMPT_VERSION,
         "query": query,
         "tool_calls": [],
+        "llm_calls": [],
         "evidence": [],
         "notices": [],
     }
@@ -657,7 +726,11 @@ def answer_question(query, session):
             tools_allowed = round_number < MAX_TOOL_ROUNDS and executed < MAX_TOOL_CALLS
             llm = LLM_WITH_TOOLS if tools_allowed else LLM
 
+            llm_started = time.perf_counter()
             assistant_message = llm.invoke(session.messages)
+            record["llm_calls"].append(llm_call_metrics(
+                assistant_message, round_number, time.perf_counter() - llm_started,
+            ))
             session.messages.append(assistant_message)
 
             if not assistant_message.tool_calls:
@@ -687,20 +760,23 @@ def answer_question(query, session):
                     call_record["duration_ms"] = round((time.perf_counter() - tool_started) * 1000)
 
                     delivered, omitted = session.evidence.add_all(payload.get("evidence", []))
+                    glossary, _ = session.evidence.add_all(payload.get("glossary", []))
                     call_record.update({
                         "status": "error" if payload.get("error") else "ok",
                         "error": payload.get("error"),
                         "filters": payload.get("filters"),
-                        "evidence_ids": [item["id"] for item in delivered],
+                        "evidence_ids": [item["id"] for item in delivered + glossary],
                         "omitted_evidence": omitted,
                     })
                     record["notices"].extend(payload.get("notices", []))
 
                     known_ids = {item["id"] for item in record["evidence"]}
                     record["evidence"].extend(
-                        item for item in delivered if item["id"] not in known_ids
+                        item for item in delivered + glossary if item["id"] not in known_ids
                     )
-                    content = render_tool_result(tool_call["name"], payload, delivered, omitted)
+                    content = render_tool_result(
+                        tool_call["name"], payload, delivered, omitted, glossary,
+                    )
 
                 # Texto exacto que recibe el LLM (evidencias, notas, avisos y
                 # errores): es el "contexto" que se juzga en la evaluación.
