@@ -49,7 +49,9 @@ desconectada por ahora; se retomará más adelante.
 3. El LLM responde citando `[n]`. `finalize_answer` elimina citas inválidas o
    a evidencias de otras preguntas y agrega la sección "Referencias" desde el
    código: el modelo no escribe referencias. Si la respuesta no cita nada,
-   agrega "Fuentes consultadas". Antes, el código elimina las URL escritas
+   agrega "Fuentes consultadas". Si la pregunta pide bibliografía, artículos
+   o literatura, agrega "Artículos encontrados en PubMed" con los artículos
+   recuperados que la respuesta no citó. Antes, el código elimina las URL escritas
    por el modelo y bloquea respuestas que reproducen el prompt del sistema.
 4. `turn_log.py` guarda el turno completo en `logs/turns.jsonl` (consulta,
    herramientas, evidencias, respuesta, citas, tiempos) para la evaluación

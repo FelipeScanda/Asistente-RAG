@@ -557,6 +557,24 @@ MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\((?:https?://|www\.)[^)\s]*\)")
 BARE_URL = re.compile(r"(?:https?://|www\.)[^\s)\]]+")
 CONSULTED_HEADING = "Fuentes consultadas"
 MAX_CONSULTED_SOURCES = 5
+BIBLIOGRAPHY_HEADING = "Artículos encontrados en PubMed"
+BIBLIOGRAPHY_REQUEST = re.compile(
+    r"\b(bibliograf\w*|referencias|art[ií]culos?|papers?|literatura|publicaciones)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_for_bibliography(question):
+    """True si la pregunta pide bibliografía, artículos o literatura."""
+
+    return bool(BIBLIOGRAPHY_REQUEST.search(question or ""))
+
+
+def _reference_line(number, item):
+    line = f"[{number}] {item['citation']}"
+    if item.get("url") and item["url"] not in line:
+        line += f" {item['url']}"
+    return line
 
 
 def strip_urls(text):
@@ -574,7 +592,7 @@ def strip_urls(text):
     return text, count
 
 
-def finalize_answer(text, registry, allowed_ids=None, consulted_ids=None):
+def finalize_answer(text, registry, allowed_ids=None, consulted_ids=None, bibliography_ids=None):
     """Valida las citas [n] y agrega las referencias desde el registro.
 
     - Elimina cualquier sección de referencias escrita por el modelo.
@@ -584,6 +602,10 @@ def finalize_answer(text, registry, allowed_ids=None, consulted_ids=None):
     - Si no cita ninguna evidencia pero el turno consultó algunas
       (``consulted_ids``), agrega "Fuentes consultadas" para que el usuario
       sepa de dónde proviene la respuesta.
+    - Si el usuario pidió bibliografía (``bibliography_ids``), agrega los
+      artículos de PubMed recuperados que la respuesta no citó. En la
+      evaluación el modelo omitía la bibliografía pedida aunque la regla
+      estuviera en el prompt; así no depende de él.
 
     Devuelve (respuesta_final, ids_citados, ids_inválidos).
     """
@@ -611,23 +633,30 @@ def finalize_answer(text, registry, allowed_ids=None, consulted_ids=None):
     text = CITATION_PATTERN.sub(replace, text)
     text = re.sub(r"[ \t]+([.,;:])", r"\1", text).strip()
 
+    bibliography = [
+        number for number in sorted(bibliography_ids or [])
+        if number not in cited
+        and registry.get(number) is not None
+        and registry.get(number)["source_type"] == "pubmed"
+    ]
+
     if cited:
-        references = []
-        for number in sorted(cited):
-            item = registry.get(number)
-            reference = f"[{number}] {item['citation']}"
-            if item.get("url") and item["url"] not in reference:
-                reference += f" {item['url']}"
-            references.append(reference)
+        references = [_reference_line(number, registry.get(number)) for number in sorted(cited)]
         text += "\n\nReferencias:\n" + "\n".join(references)
     elif consulted_ids:
         citations = list(dict.fromkeys(
             registry.get(number)["citation"] for number in sorted(consulted_ids)
-            if registry.get(number) is not None
+            if registry.get(number) is not None and number not in bibliography
         ))
         lines = citations[:MAX_CONSULTED_SOURCES]
         if len(citations) > MAX_CONSULTED_SOURCES:
             lines.append(f"... y {len(citations) - MAX_CONSULTED_SOURCES} fuentes más.")
-        text += f"\n\n{CONSULTED_HEADING}:\n" + "\n".join(f"- {line}" for line in lines)
+        if lines:
+            text += f"\n\n{CONSULTED_HEADING}:\n" + "\n".join(f"- {line}" for line in lines)
+
+    if bibliography:
+        text += f"\n\n{BIBLIOGRAPHY_HEADING}:\n" + "\n".join(
+            _reference_line(number, registry.get(number)) for number in bibliography
+        )
 
     return text, sorted(cited), invalid

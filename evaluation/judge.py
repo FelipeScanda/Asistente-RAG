@@ -29,6 +29,7 @@ from evaluation.metrics import BEHAVIORS
 
 REFERENCES_MARKER = "\n\nReferencias:\n"
 CONSULTED_MARKER = "\n\nFuentes consultadas:\n"
+BIBLIOGRAPHY_MARKER = "\n\nArtículos encontrados en PubMed:\n"
 EXPORT_SEED = 2026
 
 
@@ -36,7 +37,8 @@ def answer_without_references(answer):
     """Las secciones de referencias y fuentes las genera el código: no se juzgan."""
 
     text = (answer or "").split(REFERENCES_MARKER)[0]
-    return text.split(CONSULTED_MARKER)[0].strip()
+    text = text.split(CONSULTED_MARKER)[0]
+    return text.split(BIBLIOGRAPHY_MARKER)[0].strip()
 
 
 def turn_context(record):

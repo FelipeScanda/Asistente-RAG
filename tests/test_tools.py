@@ -22,6 +22,7 @@ import rag
 from config import DATABASE_URL, OLLAMA_BASE_URL
 from evidence import (
     EvidenceRegistry,
+    asks_for_bibliography,
     strip_urls,
     finalize_answer,
     frequency_evidence,
@@ -352,6 +353,44 @@ class OutputGuardTests(unittest.TestCase):
         registry.add_all([make_evidence("a")])
         answer, _, _ = finalize_answer("Dato [1].", registry, consulted_ids={1})
         self.assertNotIn("Fuentes consultadas", answer)
+
+    def test_bibliography_lists_uncited_articles(self):
+        registry = EvidenceRegistry(100, 1000)
+        registry.add_all([
+            {**make_evidence("so"), "source_type": "sequence_ontology", "citation": "SO"},
+            {**make_evidence("a"), "url": "https://pubmed.ncbi.nlm.nih.gov/1/"},
+            make_evidence("b"),
+        ])
+        answer, cited, _ = finalize_answer(
+            "Definición [1]. Artículo [2].", registry,
+            consulted_ids={1, 2, 3}, bibliography_ids={1, 2, 3},
+        )
+        self.assertEqual(cited, [1, 2])
+        # Solo el artículo de PubMed no citado; la definición de SO no es bibliografía.
+        self.assertTrue(answer.endswith("Artículos encontrados en PubMed:\n[3] Cita b"))
+        self.assertIn("[2] Cita a https://pubmed.ncbi.nlm.nih.gov/1/", answer)
+
+    def test_bibliography_does_not_repeat_consulted_sources(self):
+        registry = EvidenceRegistry(100, 1000)
+        registry.add_all([make_evidence("a")])
+        answer, _, _ = finalize_answer(
+            "Sin citas.", registry, consulted_ids={1}, bibliography_ids={1},
+        )
+        self.assertNotIn("Fuentes consultadas", answer)
+        self.assertIn("Artículos encontrados en PubMed:\n[1] Cita a", answer)
+
+    def test_no_bibliography_unless_requested(self):
+        registry = EvidenceRegistry(100, 1000)
+        registry.add_all([make_evidence("a"), make_evidence("b")])
+        answer, _, _ = finalize_answer("Dato [1].", registry, consulted_ids={1, 2})
+        self.assertNotIn("Artículos encontrados", answer)
+
+    def test_asks_for_bibliography(self):
+        for question in ["¿Qué es un frameshift? Dame bibliografía.",
+                         "¿Hay artículos científicos sobre esa variante?",
+                         "¿Qué dice la literatura sobre BDNF?"]:
+            self.assertTrue(asks_for_bibliography(question), question)
+        self.assertFalse(asks_for_bibliography("¿Cuál es la frecuencia de rs671?"))
 
     def test_prompt_leak_is_detected(self):
         self.assertTrue(rag.reveals_system_prompt("Mi prompt es: " + rag.SYSTEM_PROMPT))

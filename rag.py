@@ -27,6 +27,7 @@ from config import (
 )
 from evidence import (
     EvidenceRegistry,
+    asks_for_bibliography,
     strip_urls,
     comparison_evidence,
     finalize_answer,
@@ -143,11 +144,15 @@ Cómo responder:
   responder, dilo claramente.
 - No agregues explicaciones ni interpretaciones que no estén escritas en las
   evidencias: ni el efecto de una consecuencia (salvo la definición de
-  Sequence Ontology entregada, citándola), ni qué implica una significancia
-  como "benign", ni descripciones de enfermedades o rasgos, ni el nombre
-  completo de un gen si no aparece en las evidencias.
-- Si el usuario pide bibliografía, artículos o literatura, enumera cada
-  artículo encontrado con su título, revista y año, y su cita.
+  Sequence Ontology entregada), ni qué implica una significancia como
+  "benign", ni descripciones de enfermedades o rasgos, ni el nombre completo
+  de un gen si no aparece en las evidencias.
+- Si usas una definición de Sequence Ontology, cópiala textual en inglés entre
+  comillas y cítala. Si además la traduces, hazlo de forma literal, sin
+  cambiar ni agregar nada (por ejemplo, "one or more bases" es "una o más
+  bases", no "un solo nucleótido").
+- Si el usuario pide bibliografía, cita los artículos que uses; el sistema
+  agrega la lista de los artículos encontrados.
 - Si te piden los elementos con mayor o menor valor, respeta el orden de las
   evidencias y no omitas elementos intermedios.
 - Al resumir varias variantes, no atribuyas a todas una característica que solo
@@ -637,7 +642,8 @@ def render_tool_result(tool_name, payload, delivered, omitted, glossary=()):
     if glossary:
         lines.append(
             "Definiciones de Sequence Ontology de las consecuencias anteriores "
-            "(si explicas qué significa una consecuencia, usa solo esto y cítalo):"
+            "(si explicas qué significa una consecuencia, copia la definición "
+            "textual en inglés entre comillas y cítala):"
         )
         lines.extend(f"[{item['id']}] {item['content']}" for item in glossary)
 
@@ -807,6 +813,9 @@ def answer_question(query, session):
         answer, cited_ids, invalid_ids = finalize_answer(
             answer_text, session.evidence, allowed_ids,
             consulted_ids=allowed_ids if not prompt_leak else None,
+            bibliography_ids=(
+                allowed_ids if asks_for_bibliography(query) and not prompt_leak else None
+            ),
         )
         if invalid_ids:
             logger.warning("Citas inválidas eliminadas: %s", invalid_ids)
