@@ -30,11 +30,13 @@ from search_variant import (
     merge_filters,
     normalize_explicit_filters,
 )
-from test_tools import SERVICES_READY, tool_call
+from test_tools import TEST_DATABASE, tool_call
 
 
 def test_data_loaded():
-    if not SERVICES_READY:
+    # Solo en la base de desarrollo: estas pruebas usan los datos de
+    # scripts.build_test_data y una de ellas inserta filas temporales.
+    if not TEST_DATABASE:
         return False
     with psycopg.connect(DATABASE_URL, connect_timeout=3) as conn:
         return conn.execute(

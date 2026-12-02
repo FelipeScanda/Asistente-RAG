@@ -76,6 +76,9 @@ Para el esquema y los datos de prueba de GenomIA, ver el repositorio
 
 > **No cargar en el clúster.** Estos datos existen solo para probar el
 > asistente en local. En el clúster se usará la base GenomIA con los datos
+> oficiales. `load` se detiene si la base tiene algún release que no sea de
+> prueba (`data_guard.py`), y las pruebas de integración que dependen de estos
+> datos (o que escriben filas temporales) se omiten en una base con datos
 > oficiales.
 
 `scripts/build_test_data.py` carga en GenomIA un conjunto de prueba híbrido:
@@ -125,6 +128,42 @@ python -m evaluation.report agreement evaluation/runs/<nombre>  # kappa juez vs.
 - Las tareas del juez son a ciegas: ids anónimos y sin la conducta esperada.
 - `evaluation/runs/` no se versiona.
 
+### Prompt congelado
+
+El prompt del sistema evaluado al cierre del desarrollo local
+(`v3-2026-12-02`: CR 100 %, CF 95,2 %, RA 100 %) es la versión
+`16072cd5a706`. `tests/test_migration.py` falla si el prompt cambia: cualquier
+cambio debe justificarse, volver a evaluarse completo y actualizar
+`FROZEN_PROMPT_VERSION`. No se ajusta el prompt con las preguntas de la
+evaluación final, para no sobreajustarlo a ellas.
+
+## Migración al clúster
+
+1. Copiar el repositorio a `/mnt/beegfs/home/fscanda/RAG-demo/` y crear el
+   entorno Python 3.11 (`~/software/rag-env`) con `pip install -r requirements.txt`.
+2. Descargar los modelos con `ollama pull qwen3:8b` en un nodo con internet
+   (los nodos de cómputo pueden no tenerlo) y, si corresponde, definir
+   `OLLAMA_MODELS`.
+3. Crear `.env` desde `.env.example` con la conexión a la base **oficial**
+   (`GENOMIA_DATABASE_URL`). No ejecutar `scripts.build_test_data` ni
+   `test_genetic_data.sql` en esa base.
+4. Ejecutar el chequeo en un nodo con GPU:
+
+   ```bash
+   mkdir -p logs
+   sbatch scripts/genomia.sbatch                  # → logs/slurm-<id>.out
+   ```
+
+   `scripts/check_cluster.py` solo lee la base: comprueba Ollama (modelo en
+   GPU), las tablas, que haya releases oficiales publicados y ningún release
+   de prueba, la cobertura del glosario de Sequence Ontology, cada
+   herramienta con una variante tomada de la propia base y el acceso a PubMed.
+   Termina con código 1 si algo obligatorio falla.
+5. Generar un conjunto de evaluación nuevo desde los datos oficiales
+   (`python -m evaluation.build_queries --output evaluation/queries_cluster.jsonl`)
+   y correrlo con
+   `sbatch scripts/genomia.sbatch python -m evaluation.run_queries --queries evaluation/queries_cluster.jsonl --run-id cluster-AAAA-MM-DD`.
+
 ## Ejecutar
 
 ```bash
@@ -137,5 +176,8 @@ python rag.py
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+Las pruebas de integración se ejecutan solo si Ollama está activo y la base es
+la de desarrollo (únicamente releases de prueba).
 
 Las pruebas de integración se omiten si Ollama o la base GenomIA no responden.

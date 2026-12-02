@@ -20,6 +20,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 import rag
 from config import DATABASE_URL, OLLAMA_BASE_URL
+from data_guard import is_test_database
 from evidence import (
     EvidenceRegistry,
     asks_for_bibliography,
@@ -57,6 +58,22 @@ def database_available():
 
 
 SERVICES_READY = ollama_available() and database_available()
+
+
+def test_database():
+    """True si la base es la de desarrollo (solo releases de prueba).
+
+    Las pruebas de integración dependen de los datos de prueba y algunas
+    escriben filas temporales: nunca deben correr contra la base oficial.
+    """
+
+    if not SERVICES_READY:
+        return False
+    with psycopg.connect(DATABASE_URL, connect_timeout=3) as conn:
+        return is_test_database(conn)
+
+
+TEST_DATABASE = test_database()
 
 
 class FakeLLM:
@@ -609,7 +626,7 @@ class PopulationNoteTests(unittest.TestCase):
         self.assertIn("Nota: La población CHL", rendered)
 
 
-@unittest.skipUnless(SERVICES_READY, "Requiere Ollama y la base GenomIA con datos sintéticos")
+@unittest.skipUnless(TEST_DATABASE, "Requiere Ollama y la base de desarrollo con datos de prueba")
 class IntegrationTests(unittest.TestCase):
 
     def test_structured_search_synthetic_variant(self):

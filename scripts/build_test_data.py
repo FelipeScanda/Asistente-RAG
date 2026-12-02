@@ -13,7 +13,8 @@ Paso ``fetch``
     (versionado). Así el paso ``load`` funciona sin internet.
 
 IMPORTANTE: son datos de prueba para desarrollo local. No deben cargarse en la
-base del clúster, que tendrá los datos oficiales de GenomIA.
+base del clúster, que tendrá los datos oficiales de GenomIA. El paso ``load``
+se detiene si la base ya tiene algún release que no sea de prueba.
 
 Paso ``load``
     Inserta en la base GenomIA:
@@ -45,6 +46,7 @@ import psycopg
 import requests
 
 from config import DATABASE_URL, DB_CONNECT_TIMEOUT
+from data_guard import classify_releases, release_names
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -863,6 +865,22 @@ def command_reset(args):
     print("Datos de prueba eliminados.")
 
 
+def refuse_official_database(conn):
+    """Detiene la carga si la base ya tiene releases oficiales.
+
+    Los datos de prueba solo sirven para desarrollo local: nunca deben
+    mezclarse con los datos oficiales de GenomIA (por ejemplo, en el clúster).
+    """
+
+    _, official = classify_releases(release_names(conn))
+    if official:
+        sys.exit(
+            "La base tiene releases que no son de prueba ("
+            + ", ".join(official)
+            + "). No se cargan datos de prueba en una base con datos oficiales."
+        )
+
+
 def command_load(args):
     if not CURATED_FILE.exists():
         sys.exit(f"No existe {CURATED_FILE}. Ejecuta primero el paso 'fetch'.")
@@ -872,6 +890,7 @@ def command_load(args):
     populations = {row["code"]: row["population_id"] for row in population_rows()}
 
     with connect() as conn, conn.cursor() as cur:
+        refuse_official_database(conn)
         if args.reset:
             delete_dataset(cur)
 
