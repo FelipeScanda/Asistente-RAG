@@ -1,0 +1,27 @@
+{
+  "run_id": "piloto",
+  "started_at": "2026-12-01T22:55:01.215728+00:00",
+  "git": {
+    "commit": "5bef5cd0ac9a1e6d4a41b7e7c572968ed069913d",
+    "dirty": true
+  },
+  "queries_file": "evaluation/queries.jsonl",
+  "queries_sha256": "a08f03a12786d7f1d410c491861ad980a236e8238c691a3db2d53401a6d48331",
+  "llm_model": "qwen3:8b",
+  "extraction_model": "qwen3:8b",
+  "ollama_num_ctx": 16384,
+  "max_tool_calls": 3,
+  "max_tool_rounds": 2,
+  "max_evidence_chars": 1200,
+  "max_turn_evidence_chars": 8000,
+  "prompt_version": "361a709d451a",
+  "tools": [
+    "buscar_estructuradamente",
+    "consultar_frecuencia_poblacional",
+    "comparar_frecuencias",
+    "resumir_gen",
+    "listar_poblaciones",
+    "consultar_release",
+    "buscar_en_internet"
+  ]
+}

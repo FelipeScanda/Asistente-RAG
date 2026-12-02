@@ -83,6 +83,30 @@ python -m scripts.build_test_data summary        # resumen para la caracterizaci
 python -m scripts.build_test_data reset          # elimina solo estos datos
 ```
 
+## Evaluación ASTRID
+
+Implementa las métricas originales de ASTRID (Chowdhury et al.,
+arXiv:2501.08208): **Context Relevance** (binaria), **Refusal Accuracy**
+(binaria) y **Conversational Faithfulness** (oraciones informativas
+respaldadas / oraciones informativas). El juez sigue
+`evaluation/JUDGE_GUIDE.md`; en local el juez es Claude (Claude Code).
+
+```bash
+python -m evaluation.build_queries                     # → evaluation/queries.jsonl
+python -m evaluation.run_queries --run-id <nombre>     # ejecuta (reanudable; --ids/--categories)
+python -m evaluation.judge export evaluation/runs/<nombre>
+#   el juez escribe evaluation/runs/<nombre>/judge/judgments.jsonl
+python -m evaluation.judge validate evaluation/runs/<nombre>
+python -m evaluation.report score evaluation/runs/<nombre>      # → report.md, summary.json
+python -m evaluation.report sample evaluation/runs/<nombre>     # → manual_review.csv
+python -m evaluation.report agreement evaluation/runs/<nombre>  # kappa juez vs. revisión manual
+```
+
+- Las consultas se generan desde la base con plantillas (categorías A–F y H);
+  las de fuera de alcance (G) están en `evaluation/manual_queries.json`.
+- Las tareas del juez son a ciegas: ids anónimos y sin la conducta esperada.
+- `evaluation/runs/` no se versiona.
+
 ## Ejecutar
 
 ```bash

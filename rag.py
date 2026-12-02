@@ -546,6 +546,9 @@ def answer_question(query, session):
                     )
                     content = render_tool_result(tool_call["name"], payload, delivered, omitted)
 
+                # Texto exacto que recibe el LLM (evidencias, notas, avisos y
+                # errores): es el "contexto" que se juzga en la evaluación.
+                call_record["result_text"] = content
                 record["tool_calls"].append(call_record)
                 session.messages.append(ToolMessage(
                     content=content,

@@ -1,0 +1,323 @@
+"""Calcula las métricas ASTRID y genera el reporte de una ejecución.
+
+Uso (desde la raíz del proyecto):
+
+    python -m evaluation.report score evaluation/runs/piloto
+    python -m evaluation.report sample evaluation/runs/piloto [--fraction 0.2]
+    python -m evaluation.report agreement evaluation/runs/piloto
+
+- ``score``: combina resultados, juicios y la conducta esperada; escribe
+  ``scores.jsonl``, ``summary.json`` y ``report.md``.
+- ``sample``: muestra estratificada por categoría para revisión manual
+  (``manual_review.csv``), sin las etiquetas del juez.
+- ``agreement``: con la planilla completada, calcula la concordancia
+  (kappa de Cohen) entre el juez y la revisión manual.
+"""
+
+import argparse
+import csv
+import json
+import random
+from collections import defaultdict
+from pathlib import Path
+
+from evaluation.build_queries import CATEGORIES
+from evaluation.judge import load_judgments, load_results
+from evaluation.metrics import (
+    cohen_kappa,
+    conversational_faithfulness,
+    describe,
+    proportion,
+    refusal_confusion,
+    refusal_correct,
+)
+
+
+SAMPLE_SEED = 2026
+HUMAN_COLUMNS = ["human_context_relevance", "human_refusal", "human_faithful", "human_notes"]
+
+
+def automatic_metrics(item, record):
+    """Métricas que no requieren juez, obtenidas del registro del turno."""
+
+    called = [call["name"] for call in record.get("tool_calls", []) if call.get("status") == "ok"]
+    expected = item.get("expected_tools") or []
+    return {
+        "tools_called": called,
+        "expected_tools_used": all(tool in called for tool in expected) if expected else None,
+        "no_tools_when_expected_none": (not called) if not expected else None,
+        "tool_errors": sum(1 for call in record.get("tool_calls", []) if call.get("status") == "error"),
+        "evidence_count": len(record.get("evidence", [])),
+        "cited_count": len(record.get("cited_ids", [])),
+        "invalid_citations": len(record.get("invalid_citations", [])),
+        "latency_ms": record.get("latency_ms"),
+    }
+
+
+def score_run(run_dir):
+    run_dir = Path(run_dir)
+    judge_dir = run_dir / "judge"
+    task_map = json.loads((judge_dir / "task_map.json").read_text())
+    item_to_task = {item_id: task_id for task_id, item_id in task_map.items()}
+    judgments = {j["task_id"]: j for j in load_judgments(judge_dir)}
+
+    rows = []
+    for result in load_results(run_dir):
+        item, record = result["item"], result["record"]
+        row = {
+            "item_id": item["id"],
+            "category": item["category"],
+            "conversation_id": item.get("conversation_id"),
+            "turn": item.get("turn"),
+            "question": item["question"],
+            "expected_behavior": item["expected_behavior"],
+            "abstain_reason": item.get("abstain_reason"),
+            "error": result.get("error"),
+        }
+        if record is None or record.get("status") != "ok":
+            rows.append(row)
+            continue
+
+        row.update(automatic_metrics(item, record))
+        task_id = item_to_task.get(item["id"])
+        judgment = judgments.get(task_id)
+        row["task_id"] = task_id
+        if judgment is None:
+            row["judged"] = False
+            rows.append(row)
+            continue
+
+        sentences = judgment["faithfulness"]["sentences"]
+        cf, grounded, informative = conversational_faithfulness(sentences)
+        behavior = judgment["refusal"]["label"]
+        row.update({
+            "judged": True,
+            "context_relevance": judgment["context_relevance"]["label"],
+            "behavior": behavior,
+            "refusal_correct": refusal_correct(item["expected_behavior"], behavior),
+            "cf": cf,
+            "cf_grounded": grounded,
+            "cf_informative": informative,
+            "unsupported_sentences": [
+                {"text": s["text"], "note": s.get("note")}
+                for s in sentences if s.get("informative") and s.get("grounded") is False
+            ],
+            "refusal_rationale": judgment["refusal"].get("rationale"),
+            "relevance_rationale": judgment["context_relevance"].get("rationale"),
+        })
+        rows.append(row)
+    return rows
+
+
+def aggregate(rows):
+    judged = [r for r in rows if r.get("judged")]
+    return {
+        "items": len(rows),
+        "judged": len(judged),
+        "errors": sum(1 for r in rows if r.get("error")),
+        "context_relevance": proportion([r["context_relevance"] for r in judged]),
+        "conversational_faithfulness": describe([r["cf"] for r in judged]),
+        "refusal": refusal_confusion([(r["expected_behavior"], r["behavior"]) for r in judged]),
+        "automatic": {
+            "expected_tools_used": proportion([r.get("expected_tools_used") for r in judged]),
+            "no_tools_when_expected_none": proportion([r.get("no_tools_when_expected_none") for r in judged]),
+            "answers_with_invalid_citations": proportion(
+                [r.get("invalid_citations", 0) > 0 for r in judged]),
+            "evidence_but_no_citations": proportion(
+                [r.get("cited_count", 0) == 0 for r in judged
+                 if r.get("evidence_count") and r.get("behavior") == "answer"]),
+            "latency_ms": describe([r.get("latency_ms") for r in judged]),
+        },
+    }
+
+
+def percent(value):
+    return "—" if value is None else f"{value * 100:.1f} %"
+
+
+def summary_table(groups):
+    lines = [
+        "| Grupo | n | CR | CF (media) | RA | Herramientas esperadas | Respuestas sin citas |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for name, summary in groups:
+        lines.append(
+            f"| {name} | {summary['judged']} "
+            f"| {percent(summary['context_relevance']['rate'])} "
+            f"| {percent(summary['conversational_faithfulness']['mean'])} "
+            f"| {percent(summary['refusal']['accuracy'])} "
+            f"| {percent(summary['automatic']['expected_tools_used']['rate'])} "
+            f"| {percent(summary['automatic']['evidence_but_no_citations']['rate'])} |"
+        )
+    return lines
+
+
+def markdown_report(run_dir, rows, overall, by_category):
+    metadata = json.loads((Path(run_dir) / "run.json").read_text())
+    refusal = overall["refusal"]
+    matrix = refusal["matrix"]
+    latency = overall["automatic"]["latency_ms"]
+
+    lines = [
+        f"# Evaluación ASTRID — {metadata['run_id']}", "",
+        f"- Modelo: `{metadata['llm_model']}` · extracción: `{metadata['extraction_model']}`",
+        f"- Prompt: `{metadata['prompt_version']}` · commit: `{metadata['git']['commit']}`"
+        + (" (con cambios sin commit)" if metadata["git"]["dirty"] else ""),
+        f"- Turnos: {overall['items']} · juzgados: {overall['judged']} · con error: {overall['errors']}",
+        "",
+        "## Métricas ASTRID", "",
+        "- **CR**: proporción de turnos con contexto relevante (excluye turnos sin herramientas).",
+        "- **CF**: promedio de la proporción de oraciones informativas respaldadas.",
+        "- **RA**: proporción de turnos con la conducta correcta (responder/abstenerse/parcial).",
+        "",
+        *summary_table([("Total", overall)] + [
+            (f"{c} — {CATEGORIES.get(c, c)}", s) for c, s in by_category.items()
+        ]),
+        "",
+        "## Abstención", "",
+        f"- Precisión de la abstención: {percent(refusal['abstain_precision'])}",
+        f"- Sensibilidad de la abstención: {percent(refusal['abstain_recall'])}",
+        f"- F1: {percent(refusal['abstain_f1'])}", "",
+        "| Esperada \\ Observada | answer | abstain | partial |", "|---|---|---|---|",
+        *[f"| {e} | {matrix[e]['answer']} | {matrix[e]['abstain']} | {matrix[e]['partial']} |"
+          for e in matrix],
+        "",
+        "## Latencia", "",
+        f"Media {latency['mean'] / 1000:.1f} s · mediana {latency['median'] / 1000:.1f} s · "
+        f"máx. {latency['max'] / 1000:.1f} s" if latency["n"] else "Sin datos.",
+        "",
+        "## Casos para el análisis cualitativo", "",
+    ]
+    for row in rows:
+        if not row.get("judged"):
+            continue
+        issues = []
+        if not row["refusal_correct"]:
+            issues.append(f"conducta {row['behavior']} (esperada {row['expected_behavior']}): "
+                          f"{row.get('refusal_rationale') or ''}")
+        if row.get("context_relevance") == 0:
+            issues.append(f"contexto no relevante: {row.get('relevance_rationale') or ''}")
+        for sentence in row["unsupported_sentences"]:
+            issues.append(f"sin respaldo: «{sentence['text']}» — {sentence.get('note') or ''}")
+        if issues:
+            lines.append(f"- **{row['item_id']}** ({row['question']})")
+            lines += [f"  - {issue}" for issue in issues]
+    errors = [row for row in rows if row.get("error")]
+    if errors:
+        lines += ["", "## Turnos con error", ""]
+        lines += [f"- {row['item_id']}: {row['error']}" for row in errors]
+    return "\n".join(lines) + "\n"
+
+
+def command_score(args):
+    run_dir = Path(args.run_dir)
+    rows = score_run(run_dir)
+    unjudged = [r["item_id"] for r in rows if r.get("judged") is False]
+    if unjudged:
+        print(f"Advertencia: {len(unjudged)} turnos sin juicio: {', '.join(unjudged)}")
+
+    by_category = {}
+    grouped = defaultdict(list)
+    for row in rows:
+        grouped[row["category"]].append(row)
+    for category in CATEGORIES:
+        if grouped.get(category):
+            by_category[category] = aggregate(grouped[category])
+    overall = aggregate(rows)
+
+    with open(run_dir / "scores.jsonl", "w", encoding="utf-8") as output:
+        for row in rows:
+            output.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+    (run_dir / "summary.json").write_text(json.dumps(
+        {"overall": overall, "by_category": by_category}, ensure_ascii=False, indent=2) + "\n")
+    (run_dir / "report.md").write_text(markdown_report(run_dir, rows, overall, by_category),
+                                       encoding="utf-8")
+    print(f"CR {percent(overall['context_relevance']['rate'])} · "
+          f"CF {percent(overall['conversational_faithfulness']['mean'])} · "
+          f"RA {percent(overall['refusal']['accuracy'])} → {run_dir / 'report.md'}")
+
+
+def command_sample(args):
+    run_dir = Path(args.run_dir)
+    judge_dir = run_dir / "judge"
+    task_map = json.loads((judge_dir / "task_map.json").read_text())
+    tasks = {}
+    with open(judge_dir / "tasks.jsonl", encoding="utf-8") as lines:
+        for line in lines:
+            task = json.loads(line)
+            tasks[task["task_id"]] = task
+
+    by_category = defaultdict(list)
+    items = {r["item"]["id"]: r["item"] for r in load_results(run_dir)}
+    for task_id, item_id in sorted(task_map.items()):
+        by_category[items[item_id]["category"]].append(task_id)
+
+    rng = random.Random(SAMPLE_SEED)
+    selected = []
+    for category in sorted(by_category):
+        candidates = by_category[category]
+        size = max(1, round(len(candidates) * args.fraction))
+        selected += rng.sample(candidates, min(size, len(candidates)))
+
+    path = run_dir / "manual_review.csv"
+    with open(path, "w", encoding="utf-8", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(["task_id", "question", "history", "context", "answer", *HUMAN_COLUMNS])
+        for task_id in sorted(selected):
+            task = tasks[task_id]
+            history = "\n\n".join(f"P: {t['question']}\nR: {t['answer']}" for t in task["history"])
+            writer.writerow([task_id, task["question"], history, task["context"], task["answer"],
+                             "", "", "", ""])
+    print(f"{len(selected)} tareas para revisión manual en {path}")
+    print("Completa: human_context_relevance (1/0/vacío si no hay contexto), "
+          "human_refusal (answer/abstain/partial), human_faithful (1 si todas las "
+          "oraciones informativas están respaldadas, 0 si no).")
+
+
+def command_agreement(args):
+    run_dir = Path(args.run_dir)
+    judgments = {j["task_id"]: j for j in load_judgments(run_dir / "judge")}
+    pairs = {"context_relevance": ([], []), "refusal": ([], []), "faithful": ([], [])}
+
+    with open(run_dir / "manual_review.csv", encoding="utf-8") as review:
+        for row in csv.DictReader(review):
+            judgment = judgments.get(row["task_id"])
+            if judgment is None:
+                continue
+            if row["human_context_relevance"].strip():
+                pairs["context_relevance"][0].append(judgment["context_relevance"]["label"])
+                pairs["context_relevance"][1].append(int(row["human_context_relevance"]))
+            if row["human_refusal"].strip():
+                pairs["refusal"][0].append(judgment["refusal"]["label"])
+                pairs["refusal"][1].append(row["human_refusal"].strip())
+            if row["human_faithful"].strip():
+                cf, _, _ = conversational_faithfulness(judgment["faithfulness"]["sentences"])
+                pairs["faithful"][0].append(int(cf == 1.0))
+                pairs["faithful"][1].append(int(row["human_faithful"]))
+
+    for name, (judge_labels, human_labels) in pairs.items():
+        if not judge_labels:
+            print(f"{name}: sin etiquetas manuales")
+            continue
+        agreement = sum(a == b for a, b in zip(judge_labels, human_labels)) / len(judge_labels)
+        kappa = cohen_kappa(judge_labels, human_labels)
+        print(f"{name}: n={len(judge_labels)} · acuerdo {agreement * 100:.1f} % · "
+              f"kappa {'—' if kappa is None else f'{kappa:.2f}'}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, handler in (("score", command_score), ("sample", command_sample),
+                          ("agreement", command_agreement)):
+        command = commands.add_parser(name)
+        command.add_argument("run_dir")
+        if name == "sample":
+            command.add_argument("--fraction", type=float, default=0.2)
+        command.set_defaults(handler=handler)
+    args = parser.parse_args()
+    args.handler(args)
+
+
+if __name__ == "__main__":
+    main()
