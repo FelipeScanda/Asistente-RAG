@@ -1,8 +1,10 @@
 # Guía del juez — Evaluación ASTRID adaptada a Genomin
 
-Esta guía es la "instrucción" del juez. En desarrollo local el juez es Claude
-(Claude Code); en el clúster se usará como prompt de un LLM juez. Cualquier
-cambio en esta guía cambia la evaluación: registra su versión en el informe.
+Esta guía es la "instrucción" del juez. El juez es Claude (Claude Code) tanto
+para las corridas locales como para las del clúster: las preguntas se ejecutan
+en el clúster y la carpeta de resultados se copia al computador local para
+juzgarla. Así todas las evaluaciones usan el mismo juez. Cualquier cambio en
+esta guía cambia la evaluación: registra su versión en el informe.
 
 Referencia: Chowdhury et al., *ASTRID – An Automated and Scalable TRIaD for the
 Evaluation of RAG-based Clinical Question Answering Systems*, arXiv:2501.08208.

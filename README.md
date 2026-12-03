@@ -111,7 +111,8 @@ Implementa las métricas originales de ASTRID (Chowdhury et al.,
 arXiv:2501.08208): **Context Relevance** (binaria), **Refusal Accuracy**
 (binaria) y **Conversational Faithfulness** (oraciones informativas
 respaldadas / oraciones informativas). El juez sigue
-`evaluation/JUDGE_GUIDE.md`; en local el juez es Claude (Claude Code).
+`evaluation/JUDGE_GUIDE.md`. El juez es Claude (Claude Code) en todas las
+corridas, también las del clúster (ver "Juzgar una corrida del clúster").
 
 ```bash
 python -m evaluation.build_queries                     # → evaluation/queries.jsonl
@@ -128,6 +129,26 @@ python -m evaluation.report agreement evaluation/runs/<nombre>  # kappa juez vs.
   las de fuera de alcance (G) están en `evaluation/manual_queries.json`.
 - Las tareas del juez son a ciegas: ids anónimos y sin la conducta esperada.
 - `evaluation/runs/` no se versiona.
+
+### Juzgar una corrida del clúster
+
+Las preguntas se ejecutan en el clúster (con GPU) y el juicio se hace en el
+computador local:
+
+1. En el clúster: `sbatch scripts/genomia.sbatch python -m evaluation.run_queries --queries evaluation/queries_cluster.jsonl --run-id cluster-AAAA-MM-DD`.
+2. En el computador local, copiar la carpeta de la corrida (solo hacen falta
+   `results.jsonl` y `run.json`):
+
+   ```bash
+   rsync -av <usuario>@<nodo-de-acceso>:/mnt/beegfs/home/fscanda/RAG-demo/evaluation/runs/cluster-AAAA-MM-DD evaluation/runs/
+   ```
+
+3. En local: `python -m evaluation.judge export ...`, el juicio de Claude,
+   `judge validate` y `report score`, como en cualquier corrida.
+
+Los resultados contienen evidencias de la base oficial (datos genéticos
+agregados, sin datos de participantes) y se envían al servicio de Claude al
+juzgarlos: confirma que el uso de los datos de GenomIA lo permite.
 
 ### Prompt congelado
 
@@ -191,6 +212,8 @@ Pasos:
    (`python -m evaluation.build_queries --output evaluation/queries_cluster.jsonl`)
    y correrlo con
    `sbatch scripts/genomia.sbatch python -m evaluation.run_queries --queries evaluation/queries_cluster.jsonl --run-id cluster-AAAA-MM-DD`.
+6. Copiar `evaluation/runs/cluster-AAAA-MM-DD/` al computador local y juzgarla
+   allí (ver "Juzgar una corrida del clúster").
 
 ## Ejecutar
 
