@@ -16,8 +16,6 @@
 #   OLLAMA_PORT     puerto de Ollama en el nodo (por omisión 11434)
 #   START_POSTGRES  1 para iniciar la instancia propia de PostgreSQL en este nodo
 #   PG_ENV, PG_DATA, PG_PORT  instalación, datos y puerto de esa instancia
-#
-# Verifica con el administrador el nombre del recurso GPU (por ejemplo gpu:a100:1).
 
 #SBATCH --job-name=genomia-rag
 #SBATCH --partition=ngen-ko
