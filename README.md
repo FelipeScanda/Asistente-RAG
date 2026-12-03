@@ -76,10 +76,11 @@ Para el esquema y los datos de prueba de GenomIA, ver el repositorio
 
 > **No cargar en el clúster.** Estos datos existen solo para probar el
 > asistente en local. En el clúster se usará la base GenomIA con los datos
-> oficiales. `load` se detiene si la base tiene algún release que no sea de
-> prueba (`data_guard.py`), y las pruebas de integración que dependen de estos
-> datos (o que escriben filas temporales) se omiten en una base con datos
-> oficiales.
+> oficiales. `load` y `reset` solo escriben si se autoriza explícitamente con
+> `GENOMIA_ALLOW_TEST_DATA_WRITES=1` **y** la base no tiene releases oficiales
+> (`data_guard.py`); una base vacía no basta. Las pruebas de integración que
+> dependen de estos datos se omiten fuera de la base de desarrollo, y la que
+> escribe filas temporales también exige esa autorización.
 
 `scripts/build_test_data.py` carga en GenomIA un conjunto de prueba híbrido:
 
@@ -99,9 +100,9 @@ Para el esquema y los datos de prueba de GenomIA, ver el repositorio
 
 ```bash
 python -m scripts.build_test_data fetch          # solo si cambia la lista; requiere internet
-python -m scripts.build_test_data load --chr22   # idempotente; --reset para recargar
-python -m scripts.build_test_data summary        # resumen para la caracterización
-python -m scripts.build_test_data reset          # elimina solo estos datos
+GENOMIA_ALLOW_TEST_DATA_WRITES=1 python -m scripts.build_test_data load --chr22   # idempotente; --reset para recargar
+python -m scripts.build_test_data summary        # resumen (solo lectura)
+GENOMIA_ALLOW_TEST_DATA_WRITES=1 python -m scripts.build_test_data reset          # elimina solo estos datos
 ```
 
 ## Evaluación ASTRID
@@ -139,14 +140,40 @@ evaluación final, para no sobreajustarlo a ellas.
 
 ## Migración al clúster
 
+**La base oficial no se modifica nunca**, ni siquiera si está vacía:
+
+- El asistente, la evaluación y el chequeo abren conexiones de solo lectura
+  (`search_variant.connect`): PostgreSQL rechaza cualquier escritura en ellas.
+- Los únicos comandos que escriben (`scripts.build_test_data load/reset` y una
+  prueba de integración) exigen `GENOMIA_ALLOW_TEST_DATA_WRITES=1` y una base
+  sin releases oficiales. Esa variable no está en `.env.example` y
+  `scripts/genomia.sbatch` la elimina.
+- `scripts/genomia.sbatch` no inicia, detiene ni modifica PostgreSQL.
+- Recomendado: conectarse a la base oficial con un rol que solo tenga `SELECT`
+  sobre las tablas genéticas (el chequeo avisa si el usuario puede escribir).
+  Lo crea el administrador de la base, por ejemplo:
+
+  ```sql
+  CREATE ROLE genomia_rag_lector LOGIN PASSWORD '...';
+  GRANT CONNECT ON DATABASE genomia TO genomia_rag_lector;
+  GRANT USAGE ON SCHEMA public TO genomia_rag_lector;
+  GRANT SELECT ON variant, variant_placement, variant_annotation, external_identifier,
+      allele_frequency, population, data_release, release_variant TO genomia_rag_lector;
+  ```
+
+  Además de impedir escrituras, este rol no puede leer las tablas de
+  participantes, muestras ni usuarios.
+
+Pasos:
+
 1. Copiar el repositorio a `/mnt/beegfs/home/fscanda/RAG-demo/` y crear el
    entorno Python 3.11 (`~/software/rag-env`) con `pip install -r requirements.txt`.
 2. Descargar los modelos con `ollama pull qwen3:8b` en un nodo con internet
    (los nodos de cómputo pueden no tenerlo) y, si corresponde, definir
    `OLLAMA_MODELS`.
 3. Crear `.env` desde `.env.example` con la conexión a la base **oficial**
-   (`GENOMIA_DATABASE_URL`). No ejecutar `scripts.build_test_data` ni
-   `test_genetic_data.sql` en esa base.
+   (`GENOMIA_DATABASE_URL`, idealmente con el rol de solo lectura). No ejecutar
+   `scripts.build_test_data` ni `test_genetic_data.sql` en esa base.
 4. Ejecutar el chequeo en un nodo con GPU:
 
    ```bash
@@ -155,7 +182,8 @@ evaluación final, para no sobreajustarlo a ellas.
    ```
 
    `scripts/check_cluster.py` solo lee la base: comprueba Ollama (modelo en
-   GPU), las tablas, que haya releases oficiales publicados y ningún release
+   GPU), las tablas, que la conexión sea de solo lectura y si el usuario tiene
+   permisos de escritura, que haya releases oficiales publicados y ningún release
    de prueba, la cobertura del glosario de Sequence Ontology, cada
    herramienta con una variante tomada de la propia base y el acceso a PubMed.
    Termina con código 1 si algo obligatorio falla.
@@ -178,6 +206,7 @@ python -m unittest discover -s tests -v
 ```
 
 Las pruebas de integración se ejecutan solo si Ollama está activo y la base es
-la de desarrollo (únicamente releases de prueba).
+la de desarrollo (únicamente releases de prueba). La única que escribe filas
+temporales requiere además `GENOMIA_ALLOW_TEST_DATA_WRITES=1`.
 
 Las pruebas de integración se omiten si Ollama o la base GenomIA no responden.

@@ -2,15 +2,38 @@
 
 - El prompt del sistema está congelado: cambiarlo invalida la comparación con
   la evaluación de cierre del desarrollo local (v3-2026-12-02).
-- Los datos de prueba no se cargan en una base con datos oficiales.
+- La base oficial no se modifica nunca: las conexiones del asistente son de
+  solo lectura y los comandos que escriben exigen una autorización explícita
+  y una base sin releases oficiales (ni siquiera basta con que esté vacía).
 """
 
+import os
 import unittest
 from unittest import mock
 
+import psycopg
+
 import rag
-from data_guard import TEST_RELEASE_NAMES, classify_releases, is_test_database
+from data_guard import (
+    TEST_RELEASE_NAMES,
+    WRITE_PERMISSION_VARIABLE,
+    classify_releases,
+    is_test_database,
+    write_refusal,
+)
 from scripts import build_test_data
+from search_variant import connect
+
+
+def database_available():
+    try:
+        connect().close()
+        return True
+    except psycopg.Error:
+        return False
+
+
+ALLOW = {WRITE_PERMISSION_VARIABLE: "1"}
 
 # Versión evaluada en v3-2026-12-02 (cierre del desarrollo local).
 FROZEN_PROMPT_VERSION = "16072cd5a706"
@@ -53,14 +76,46 @@ class DataGuardTests(unittest.TestCase):
         conn.execute.return_value.fetchall.return_value = [("synthetic-test-catalog",)]
         self.assertTrue(is_test_database(conn))
 
-    def test_loader_refuses_official_database(self):
-        with self.assertRaises(SystemExit) as raised:
-            build_test_data.refuse_official_database(FakeConnection(["genomia-oficial"]))
+    def test_writes_blocked_without_explicit_permission(self):
+        # Ni siquiera una base vacía: podría ser la oficial antes de su carga.
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(WRITE_PERMISSION_VARIABLE, None)
+            for names in ([], list(TEST_RELEASE_NAMES), ["genomia-oficial"]):
+                self.assertIn("bloqueada", write_refusal(names))
+                with self.assertRaises(SystemExit):
+                    build_test_data.refuse_official_database(FakeConnection(names))
+
+    def test_permission_only_counts_when_exactly_one(self):
+        for value in ("", "0", "true", "yes", " 1"):
+            with mock.patch.dict(os.environ, {WRITE_PERMISSION_VARIABLE: value}):
+                self.assertIsNotNone(write_refusal([]))
+
+    def test_writes_blocked_on_official_database_even_with_permission(self):
+        with mock.patch.dict(os.environ, ALLOW):
+            with self.assertRaises(SystemExit) as raised:
+                build_test_data.refuse_official_database(FakeConnection(["genomia-oficial"]))
         self.assertIn("genomia-oficial", str(raised.exception))
 
-    def test_loader_accepts_empty_or_test_database(self):
-        build_test_data.refuse_official_database(FakeConnection([]))
-        build_test_data.refuse_official_database(FakeConnection(list(TEST_RELEASE_NAMES)))
+    def test_writes_allowed_on_local_database_with_permission(self):
+        with mock.patch.dict(os.environ, ALLOW):
+            build_test_data.refuse_official_database(FakeConnection([]))
+            build_test_data.refuse_official_database(FakeConnection(list(TEST_RELEASE_NAMES)))
+
+
+@unittest.skipUnless(database_available(), "Requiere PostgreSQL")
+class ReadOnlyConnectionTests(unittest.TestCase):
+
+    def test_assistant_connection_is_read_only(self):
+        with connect() as conn:
+            self.assertEqual(conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"], "on")
+            # Una tabla temporal no toca datos, pero PostgreSQL también la
+            # rechaza en una transacción de solo lectura.
+            with self.assertRaises(psycopg.errors.ReadOnlySqlTransaction):
+                conn.execute("CREATE TEMP TABLE prueba_solo_lectura (i int)")
+
+    def test_loader_read_connection_is_read_only(self):
+        with build_test_data.connect() as conn:
+            self.assertEqual(conn.execute("SHOW transaction_read_only").fetchone()[0], "on")
 
 
 if __name__ == "__main__":

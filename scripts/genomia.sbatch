@@ -14,8 +14,10 @@
 #   OLLAMA_BIN      ejecutable de Ollama (por omisión, "ollama" del PATH)
 #   OLLAMA_MODELS   carpeta con los modelos ya descargados (los nodos pueden no tener internet)
 #   OLLAMA_PORT     puerto de Ollama en el nodo (por omisión 11434)
-#   START_POSTGRES  1 para iniciar la instancia propia de PostgreSQL en este nodo
-#   PG_ENV, PG_DATA, PG_PORT  instalación, datos y puerto de esa instancia
+#
+# La base GenomIA debe estar ya en marcha (GENOMIA_DATABASE_URL). Este trabajo
+# no inicia, detiene ni modifica PostgreSQL, y elimina cualquier autorización
+# de escritura: todos los comandos consultan la base en modo de solo lectura.
 
 #SBATCH --job-name=genomia-rag
 #SBATCH --partition=ngen-ko
@@ -34,6 +36,8 @@ mkdir -p logs
 if [[ -f .env ]]; then
     set -a; source .env; set +a
 fi
+# Nunca se autoriza escribir en la base desde el clúster.
+unset GENOMIA_ALLOW_TEST_DATA_WRITES
 
 PYTHON_ENV="${PYTHON_ENV:-$HOME/software/rag-env}"
 source "$PYTHON_ENV/bin/activate"
@@ -43,23 +47,8 @@ command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total --f
 
 cleanup() {
     [[ -n "${OLLAMA_PID:-}" ]] && kill "$OLLAMA_PID" 2>/dev/null || true
-    if [[ "${PG_STARTED:-0}" == 1 ]]; then
-        "$PG_ENV/bin/pg_ctl" -D "$PG_DATA" stop -m fast || true
-    fi
 }
 trap cleanup EXIT
-
-# --- PostgreSQL (opcional) -----------------------------------------------------
-if [[ "${START_POSTGRES:-0}" == 1 ]]; then
-    PG_ENV="${PG_ENV:-$HOME/software/pg-env}"
-    PG_DATA="${PG_DATA:-$HOME/postgres-data}"
-    PG_PORT="${PG_PORT:-5433}"
-    # pg_ctl se niega a iniciar si la instancia ya corre (postmaster.pid):
-    # así no se abren los mismos datos desde dos nodos.
-    "$PG_ENV/bin/pg_ctl" -D "$PG_DATA" -o "-p $PG_PORT -k /tmp" -l "logs/postgres-${SLURM_JOB_ID:-local}.log" -w start
-    PG_STARTED=1
-    export GENOMIA_DATABASE_URL="${GENOMIA_DATABASE_URL:-dbname=genomia host=/tmp port=$PG_PORT}"
-fi
 
 # --- Ollama ------------------------------------------------------------------------
 OLLAMA_PORT="${OLLAMA_PORT:-11434}"

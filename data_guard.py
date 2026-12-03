@@ -8,13 +8,23 @@ La base local contiene dos releases de prueba:
 
 En el clúster solo debe haber datos oficiales. Este módulo permite:
 
-- impedir que los datos de prueba se carguen en una base con datos oficiales;
+- bloquear toda escritura salvo autorización explícita
+  (GENOMIA_ALLOW_TEST_DATA_WRITES=1) en una base sin releases oficiales;
 - omitir las pruebas de integración que dependen de los datos de prueba (y
   las que escriben filas temporales) cuando la base es la oficial;
 - avisar en el chequeo del clúster si quedaron releases de prueba.
+
+Además, el asistente, la evaluación y el chequeo abren conexiones de solo
+lectura (search_variant.connect). La base oficial no se modifica nunca.
 """
 
+import os
+
 TEST_RELEASE_NAMES = ("genomia-datos-prueba-rag", "synthetic-test-catalog")
+
+# Única forma de permitir escrituras (solo en la base local de desarrollo).
+# No está en .env.example y scripts/genomia.sbatch la elimina.
+WRITE_PERMISSION_VARIABLE = "GENOMIA_ALLOW_TEST_DATA_WRITES"
 
 
 def release_names(conn):
@@ -37,3 +47,32 @@ def is_test_database(conn):
 
     test, official = classify_releases(release_names(conn))
     return bool(test) and not official
+
+
+def writes_allowed():
+    """True solo si se autorizó explícitamente escribir en la base local."""
+
+    return os.getenv(WRITE_PERMISSION_VARIABLE) == "1"
+
+
+def write_refusal(names):
+    """Motivo para no escribir en la base, o None si se puede escribir.
+
+    Se escribe solo si (1) se autorizó explícitamente con
+    GENOMIA_ALLOW_TEST_DATA_WRITES=1 y (2) la base no tiene ningún release
+    oficial. Una base vacía NO basta: sin la autorización explícita tampoco se
+    escribe, porque podría ser la base oficial antes de su carga.
+    """
+
+    if not writes_allowed():
+        return (
+            "Escritura bloqueada: este comando modifica la base y solo se permite en la "
+            f"base local de desarrollo, definiendo {WRITE_PERMISSION_VARIABLE}=1 en el comando."
+        )
+    _, official = classify_releases(names)
+    if official:
+        return (
+            "Escritura bloqueada: la base tiene releases que no son de prueba ("
+            + ", ".join(official) + ")."
+        )
+    return None

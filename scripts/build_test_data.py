@@ -3,8 +3,8 @@
 Uso (desde la raíz del proyecto):
 
     python -m scripts.build_test_data fetch          # requiere internet
-    python -m scripts.build_test_data load [--chr22] [--reset]
-    python -m scripts.build_test_data reset
+    GENOMIA_ALLOW_TEST_DATA_WRITES=1 python -m scripts.build_test_data load [--chr22] [--reset]
+    GENOMIA_ALLOW_TEST_DATA_WRITES=1 python -m scripts.build_test_data reset
 
 Paso ``fetch``
     Descarga desde la API Variation de NCBI un conjunto curado de variantes
@@ -13,8 +13,10 @@ Paso ``fetch``
     (versionado). Así el paso ``load`` funciona sin internet.
 
 IMPORTANTE: son datos de prueba para desarrollo local. No deben cargarse en la
-base del clúster, que tendrá los datos oficiales de GenomIA. El paso ``load``
-se detiene si la base ya tiene algún release que no sea de prueba.
+base del clúster, que tendrá los datos oficiales de GenomIA. ``load`` y
+``reset`` solo escriben con GENOMIA_ALLOW_TEST_DATA_WRITES=1 y si la base no
+tiene releases oficiales; el resto de los comandos usa conexiones de solo
+lectura.
 
 Paso ``load``
     Inserta en la base GenomIA:
@@ -46,7 +48,7 @@ import psycopg
 import requests
 
 from config import DATABASE_URL, DB_CONNECT_TIMEOUT
-from data_guard import classify_releases, release_names
+from data_guard import release_names, write_refusal
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -827,8 +829,12 @@ TABLE_ORDER = [
 ]
 
 
-def connect():
-    return psycopg.connect(DATABASE_URL, connect_timeout=DB_CONNECT_TIMEOUT)
+def connect(write=False):
+    """Conexión de solo lectura salvo que se pida escribir (load y reset)."""
+
+    conn = psycopg.connect(DATABASE_URL, connect_timeout=DB_CONNECT_TIMEOUT)
+    conn.read_only = not write
+    return conn
 
 
 def delete_dataset(cur):
@@ -860,25 +866,22 @@ def delete_dataset(cur):
 
 
 def command_reset(args):
-    with connect() as conn, conn.cursor() as cur:
+    with connect(write=True) as conn, conn.cursor() as cur:
+        refuse_official_database(conn)
         delete_dataset(cur)
     print("Datos de prueba eliminados.")
 
 
 def refuse_official_database(conn):
-    """Detiene la carga si la base ya tiene releases oficiales.
+    """Detiene el comando si no está autorizado a escribir en esta base.
 
-    Los datos de prueba solo sirven para desarrollo local: nunca deben
-    mezclarse con los datos oficiales de GenomIA (por ejemplo, en el clúster).
+    Los datos de prueba solo sirven para desarrollo local: la base oficial no
+    se modifica nunca, ni siquiera si está vacía (ver data_guard.write_refusal).
     """
 
-    _, official = classify_releases(release_names(conn))
-    if official:
-        sys.exit(
-            "La base tiene releases que no son de prueba ("
-            + ", ".join(official)
-            + "). No se cargan datos de prueba en una base con datos oficiales."
-        )
+    reason = write_refusal(release_names(conn))
+    if reason:
+        sys.exit(reason)
 
 
 def command_load(args):
@@ -889,7 +892,7 @@ def command_load(args):
     release_id = make_id("release", RELEASE["name"], RELEASE["version"])
     populations = {row["code"]: row["population_id"] for row in population_rows()}
 
-    with connect() as conn, conn.cursor() as cur:
+    with connect(write=True) as conn, conn.cursor() as cur:
         refuse_official_database(conn)
         if args.reset:
             delete_dataset(cur)

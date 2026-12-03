@@ -4,7 +4,7 @@ Ejecutar desde la raíz del proyecto:
     python -m unittest discover -s tests -v
 
 Las pruebas de integración requieren Ollama y la base GenomIA con los datos
-de ``python -m scripts.build_test_data load``; si no están, se omiten.
+de ``scripts.build_test_data load``; si no están, se omiten.
 """
 
 import unittest
@@ -30,6 +30,7 @@ from search_variant import (
     merge_filters,
     normalize_explicit_filters,
 )
+from data_guard import writes_allowed
 from test_tools import TEST_DATABASE, tool_call
 
 
@@ -388,6 +389,7 @@ class NewToolIntegrationTests(unittest.TestCase):
         self.assertTrue(payload["evidence"])
         self.assertTrue(all(item["data"]["status"] == "published" for item in payload["evidence"]))
 
+    @unittest.skipUnless(writes_allowed(), "Escribe filas temporales: requiere GENOMIA_ALLOW_TEST_DATA_WRITES=1")
     def test_draft_release_variants_are_hidden(self):
         release_id, variant_id = uuid.uuid4(), uuid.uuid4()
         accession = f"rs{900_000_000 + variant_id.int % 1_000_000}"

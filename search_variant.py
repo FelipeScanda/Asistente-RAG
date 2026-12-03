@@ -330,13 +330,20 @@ def published_frequency_condition(frequency_alias):
 
 
 def connect():
-    """Abre una conexión a GenomIA con filas como diccionarios."""
+    """Abre una conexión de SOLO LECTURA a GenomIA, con filas como diccionarios.
 
-    return psycopg.connect(
+    El asistente, la evaluación y el chequeo del clúster solo consultan: con
+    ``read_only`` PostgreSQL rechaza cualquier INSERT, UPDATE, DELETE o DDL en
+    esta conexión, aunque el usuario de la base tuviera permisos de escritura.
+    """
+
+    conn = psycopg.connect(
         DATABASE_URL,
         row_factory=dict_row,
         connect_timeout=DB_CONNECT_TIMEOUT,
     )
+    conn.read_only = True
+    return conn
 
 
 def build_variant_conditions(filters, variant_column):

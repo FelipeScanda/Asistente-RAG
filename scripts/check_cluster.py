@@ -6,7 +6,8 @@ Uso (desde la raíz del proyecto, con las variables de .env cargadas):
     python -m scripts.check_cluster --sin-llm    # sin generar texto con Ollama
     python -m scripts.check_cluster --pregunta "¿Qué sabes de rs671?"
 
-Solo lee la base (no escribe nada) y no carga datos. Comprueba:
+Solo lee la base, con una conexión de solo lectura: no escribe ni carga nada.
+Comprueba:
 
 1. Ollama: servidor activo, modelos descargados, una generación corta y si el
    modelo quedó en la GPU.
@@ -146,6 +147,26 @@ def check_database(report):
             report.fail("Faltan tablas: " + ", ".join(missing))
             return None
         report.ok("Existen las tablas que usa el asistente.")
+
+        if conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"] == "on":
+            report.ok("La conexión del asistente es de solo lectura.")
+        else:
+            report.fail("La conexión del asistente NO es de solo lectura.")
+
+        writable = [
+            row["table_name"] for row in conn.execute(
+                "SELECT table_name FROM unnest(%s::text[]) AS t(table_name) "
+                "WHERE has_table_privilege(current_user, table_name, 'INSERT, UPDATE, DELETE, TRUNCATE')",
+                (list(REQUIRED_TABLES),),
+            )
+        ]
+        if writable:
+            report.warn(
+                "El usuario de la base puede escribir en " + ", ".join(writable) + ". El código no "
+                "escribe, pero conviene usar un rol con solo SELECT (ver README)."
+            )
+        else:
+            report.ok("El usuario de la base no tiene permisos de escritura.")
 
         test, official = classify_releases(release_names(conn))
         if test:
