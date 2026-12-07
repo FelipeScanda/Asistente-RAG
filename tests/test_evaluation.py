@@ -18,6 +18,7 @@ from evaluation.metrics import (
     refusal_confusion,
     refusal_correct,
 )
+from evaluation.probe_conditions import analyze, summarize
 from evaluation.report import expected_tools_used, score_run
 from evaluation.run_queries import group_units, select_items
 
@@ -179,6 +180,45 @@ class RunnerTests(unittest.TestCase):
         units = group_units(self.ITEMS)
         self.assertEqual([[i["id"] for i in unit] for unit in units],
                          [["A-001"], ["H-01-T1", "H-01-T2"]])
+
+
+def probe_result(item_id, expected, evidence_rs, answer, kind="concepto", condition="heart disease"):
+    return {
+        "item": {"id": item_id, "question": "?", "key_facts": expected, "template": f"condition_{kind}"},
+        "record": {
+            "tool_calls": [{"name": "buscar_estructuradamente", "args": {"condicion": condition}}],
+            "evidence": [
+                {"source_type": "genomia_variant", "content": f"Variante X ({rs})."} for rs in evidence_rs
+            ] + [{"source_type": "sequence_ontology", "content": "rs999 no cuenta"}],
+            "answer": answer,
+        },
+        "error": None,
+    }
+
+
+class ConditionProbeTests(unittest.TestCase):
+
+    def test_hit_recall_and_answer_recall(self):
+        row = analyze(probe_result("C-1", ["rs1", "rs2"], ["rs1", "rs3"], "La variante rs1 [1]."))
+        self.assertTrue(row["hit"])
+        self.assertEqual(row["recall"], 0.5)
+        self.assertEqual(row["answer_recall"], 0.5)
+        self.assertEqual(row["retrieved"], {"rs1", "rs3"})
+        self.assertEqual(row["arguments"], ["heart disease"])
+
+    def test_negative_control_counts_false_positives(self):
+        clean = analyze(probe_result("C-2", [], [], "No hay variantes.", kind="negativo"))
+        noisy = analyze(probe_result("C-3", [], ["rs5"], "rs5", kind="negativo"))
+        self.assertTrue(clean["hit"])
+        self.assertFalse(noisy["hit"])
+        self.assertIsNone(noisy["recall"])
+
+    def test_summary_groups_by_kind(self):
+        rows = [analyze(probe_result("C-1", ["rs1"], ["rs1"], "rs1")),
+                analyze(probe_result("C-2", [], [], "", kind="negativo"))]
+        text = summarize(rows)
+        self.assertIn("- concepto: aciertos 1/1, cobertura media 100%", text)
+        self.assertIn("- negativo: aciertos 1/1", text)
 
 
 if __name__ == "__main__":
