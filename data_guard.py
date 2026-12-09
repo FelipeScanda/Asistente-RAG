@@ -1,12 +1,13 @@
 """Distingue la base de desarrollo (datos de prueba) de la base oficial.
 
-La base local contiene dos releases de prueba:
+La base local (y la base de prueba del clúster que crea
+``scripts/base_prueba.sh``) contiene dos releases de prueba:
 
 - ``genomia-datos-prueba-rag``: la carga ``scripts/build_test_data.py``.
 - ``synthetic-test-catalog``: la carga ``seeds/test_genetic_data.sql`` del
   repositorio genomia-db-main (variantes TESTVAR_*, poblaciones TST_*).
 
-En el clúster solo debe haber datos oficiales. Este módulo permite:
+En la base oficial solo debe haber datos oficiales. Este módulo permite:
 
 - bloquear toda escritura salvo autorización explícita
   (GENOMIA_ALLOW_TEST_DATA_WRITES=1) en una base sin releases oficiales;

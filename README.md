@@ -74,9 +74,9 @@ Para el esquema y los datos de prueba de GenomIA, ver el repositorio
 
 ## Datos de prueba (solo desarrollo local)
 
-> **No cargar en el clúster.** Estos datos existen solo para probar el
-> asistente en local. En el clúster se usará la base GenomIA con los datos
-> oficiales. `load` y `reset` solo escriben si se autoriza explícitamente con
+> **No cargar en la base oficial.** Estos datos existen solo para probar el
+> asistente: en local o, en el clúster, en la base de prueba propia que crea
+> `scripts/base_prueba.sh` (ver "Base de prueba en el clúster"). `load` y `reset` solo escriben si se autoriza explícitamente con
 > `GENOMIA_ALLOW_TEST_DATA_WRITES=1` **y** la base no tiene releases oficiales
 > (`data_guard.py`); una base vacía no basta. Las pruebas de integración que
 > dependen de estos datos se omiten fuera de la base de desarrollo, y la que
@@ -214,6 +214,30 @@ Pasos:
    `sbatch scripts/genomia.sbatch python -m evaluation.run_queries --queries evaluation/queries_cluster.jsonl --run-id cluster-AAAA-MM-DD`.
 6. Copiar `evaluation/runs/cluster-AAAA-MM-DD/` al computador local y juzgarla
    allí (ver "Juzgar una corrida del clúster").
+
+### Base de prueba en el clúster (mientras la oficial no está en producción)
+
+`scripts/base_prueba.sh` crea una instancia **propia** de PostgreSQL en una
+carpeta personal (`~/genomia-prueba` por omisión) con los mismos datos que la
+base de desarrollo local: esquema v1.5 y `seeds/test_genetic_data.sql` de
+`../genomia-db-main`, más `scripts.build_test_data load --chr22` (sin `--chr22`
+si no existe `data/documents.jsonl`, que no está versionado: cópialo al
+clúster con `rsync` si quieres las 10.000 variantes de chr22). No se conecta a
+la base oficial, no abre puertos de red (solo un socket local con permisos 700)
+y la autorización de escritura se limita a la carga en esa instancia.
+
+```bash
+source ~/software/rag-env/bin/activate
+scripts/base_prueba.sh crear            # una vez (unos segundos)
+sbatch --export=ALL,BASE_PRUEBA_DIR=$HOME/genomia-prueba scripts/genomia.sbatch \
+    python -m scripts.check_cluster --base-prueba
+```
+
+Con `BASE_PRUEBA_DIR`, el trabajo inicia la base en el nodo con GPU, la usa en
+lugar de `GENOMIA_DATABASE_URL` y la detiene al terminar. Como la carpeta está
+en un disco compartido, el script se niega a iniciarla en un nodo si figura en
+marcha en otro (`servidor.nodo`). Otros comandos: `iniciar`, `detener`,
+`estado`, `url` y `borrar` (solo borra carpetas creadas por el script).
 
 ## Ejecutar
 

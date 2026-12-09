@@ -5,6 +5,7 @@ Uso (desde la raíz del proyecto, con las variables de .env cargadas):
     python -m scripts.check_cluster              # chequeo completo
     python -m scripts.check_cluster --sin-llm    # sin generar texto con Ollama
     python -m scripts.check_cluster --pregunta "¿Qué sabes de rs671?"
+    python -m scripts.check_cluster --base-prueba   # con la base de scripts/base_prueba.sh
 
 Solo lee la base, con una conexión de solo lectura: no escribe ni carga nada.
 Comprueba:
@@ -128,7 +129,7 @@ def check_ollama(report, generate):
 
 # --- PostgreSQL ---------------------------------------------------------------
 
-def check_database(report):
+def check_database(report, test_database=False):
     section("PostgreSQL")
     try:
         conn = connect()
@@ -169,7 +170,9 @@ def check_database(report):
             report.ok("El usuario de la base no tiene permisos de escritura.")
 
         test, official = classify_releases(release_names(conn))
-        if test:
+        if test and test_database:
+            report.warn("Base de PRUEBA (--base-prueba): releases de prueba " + ", ".join(test) + ".")
+        elif test:
             report.fail(
                 "Hay releases de prueba (" + ", ".join(test) + "). En el clúster solo "
                 "deben estar los datos oficiales."
@@ -177,7 +180,7 @@ def check_database(report):
         published = conn.execute(
             "SELECT name, version FROM data_release WHERE status = 'published' ORDER BY name"
         ).fetchall()
-        if not official or not published:
+        if not published or not (official or test_database):
             report.fail("No hay releases oficiales publicados: el asistente no mostrará variantes.")
         else:
             report.ok("Releases publicados: " + ", ".join(f"{r['name']} {r['version']}" for r in published))
@@ -318,11 +321,14 @@ def main(argv=None):
     parser.add_argument("--sin-llm", action="store_true",
                         help="no genera texto (omite la generación y las herramientas que usan LangExtract)")
     parser.add_argument("--pregunta", help="pregunta para probar el flujo completo")
+    parser.add_argument("--base-prueba", action="store_true",
+                        help="la base es la de prueba (scripts/base_prueba.sh): los releases "
+                             "de prueba son un aviso y no una falla")
     args = parser.parse_args(argv)
 
     report = Report()
     ollama_ok = check_ollama(report, generate=not args.sin_llm)
-    sample = check_database(report)
+    sample = check_database(report, test_database=args.base_prueba)
     if sample is not None:
         check_glossary(report)
         if ollama_ok and not args.sin_llm:

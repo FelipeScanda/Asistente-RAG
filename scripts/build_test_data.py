@@ -12,8 +12,9 @@ Paso ``fetch``
     escribe un resumen compacto en ``seeds/curated_variants.json``
     (versionado). Así el paso ``load`` funciona sin internet.
 
-IMPORTANTE: son datos de prueba para desarrollo local. No deben cargarse en la
-base del clúster, que tendrá los datos oficiales de GenomIA. ``load`` y
+IMPORTANTE: son datos de prueba. No deben cargarse en la base oficial de
+GenomIA; en el clúster solo van en la base de prueba propia que crea
+``scripts/base_prueba.sh``. ``load`` y
 ``reset`` solo escriben con GENOMIA_ALLOW_TEST_DATA_WRITES=1 y si la base no
 tiene releases oficiales; el resto de los comandos usa conexiones de solo
 lectura.

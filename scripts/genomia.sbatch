@@ -14,10 +14,16 @@
 #   OLLAMA_BIN      ejecutable de Ollama (por omisión, "ollama" del PATH)
 #   OLLAMA_MODELS   carpeta con los modelos ya descargados (los nodos pueden no tener internet)
 #   OLLAMA_PORT     puerto de Ollama en el nodo (por omisión 11434)
+#   BASE_PRUEBA_DIR base de PRUEBA creada con scripts/base_prueba.sh: el trabajo
+#                   la inicia en el nodo, la usa en vez de GENOMIA_DATABASE_URL y
+#                   la detiene al terminar. Ejemplo:
+#     sbatch --export=ALL,BASE_PRUEBA_DIR=$HOME/genomia-prueba scripts/genomia.sbatch \
+#         python -m scripts.check_cluster --base-prueba
 #
-# La base GenomIA debe estar ya en marcha (GENOMIA_DATABASE_URL). Este trabajo
-# no inicia, detiene ni modifica PostgreSQL, y elimina cualquier autorización
-# de escritura: todos los comandos consultan la base en modo de solo lectura.
+# Sin BASE_PRUEBA_DIR, la base GenomIA debe estar ya en marcha
+# (GENOMIA_DATABASE_URL) y este trabajo no inicia, detiene ni modifica
+# PostgreSQL. En ambos casos elimina cualquier autorización de escritura:
+# todos los comandos consultan la base en modo de solo lectura.
 
 #SBATCH --job-name=genomia-rag
 #SBATCH --partition=ngen-ko
@@ -47,8 +53,19 @@ command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total --f
 
 cleanup() {
     [[ -n "${OLLAMA_PID:-}" ]] && kill "$OLLAMA_PID" 2>/dev/null || true
+    if [[ -n "${BASE_PRUEBA_DIR:-}" ]]; then
+        scripts/base_prueba.sh detener || true
+    fi
 }
 trap cleanup EXIT
+
+# --- Base de prueba (opcional) ---------------------------------------------------------
+if [[ -n "${BASE_PRUEBA_DIR:-}" ]]; then
+    export BASE_PRUEBA_DIR
+    scripts/base_prueba.sh iniciar
+    GENOMIA_DATABASE_URL="$(scripts/base_prueba.sh url)"
+    export GENOMIA_DATABASE_URL
+fi
 
 # --- Ollama ------------------------------------------------------------------------
 OLLAMA_PORT="${OLLAMA_PORT:-11434}"
