@@ -10,10 +10,11 @@
 #
 # Variables opcionales (en .env o con sbatch --export=ALL,VAR=valor):
 #   PROJECT_DIR     raíz del proyecto (por omisión, el directorio desde el que se envía)
-#   PYTHON_ENV      entorno virtual (por omisión ~/software/rag-env)
+#   PYTHON_ENV      entorno de Python, venv o micromamba (por omisión ~/software/rag-env)
 #   OLLAMA_BIN      ejecutable de Ollama (por omisión, "ollama" del PATH)
 #   OLLAMA_MODELS   carpeta con los modelos ya descargados (los nodos pueden no tener internet)
-#   OLLAMA_PORT     puerto de Ollama en el nodo (por omisión 11434)
+#   OLLAMA_PORT     puerto de Ollama en el nodo (por omisión 20000 + UID % 10000, propio
+#                   del usuario; el trabajo se detiene si está ocupado)
 #   BASE_PRUEBA_DIR base de PRUEBA creada con scripts/base_prueba.sh: el trabajo
 #                   la inicia en el nodo, la usa en vez de GENOMIA_DATABASE_URL y
 #                   la detiene al terminar. Ejemplo:
@@ -46,7 +47,18 @@ fi
 unset GENOMIA_ALLOW_TEST_DATA_WRITES
 
 PYTHON_ENV="${PYTHON_ENV:-$HOME/software/rag-env}"
-source "$PYTHON_ENV/bin/activate"
+if [[ -f "$PYTHON_ENV/bin/activate" ]]; then
+    source "$PYTHON_ENV/bin/activate"            # entorno venv
+elif [[ -x "$PYTHON_ENV/bin/python" ]]; then
+    # Entorno de micromamba/conda: no trae bin/activate; basta con ponerlo
+    # primero en el PATH.
+    export PATH="$PYTHON_ENV/bin:$PATH"
+    export CONDA_PREFIX="$PYTHON_ENV"
+else
+    echo "No encuentro el entorno de Python en $PYTHON_ENV (define PYTHON_ENV)." >&2
+    exit 1
+fi
+echo "Python: $(command -v python) ($(python --version 2>&1))"
 
 echo "Nodo: $(hostname) · trabajo ${SLURM_JOB_ID:-local} · GPU: ${CUDA_VISIBLE_DEVICES:-ninguna}"
 command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
@@ -68,10 +80,25 @@ if [[ -n "${BASE_PRUEBA_DIR:-}" ]]; then
 fi
 
 # --- Ollama ------------------------------------------------------------------------
-OLLAMA_PORT="${OLLAMA_PORT:-11434}"
+# Puerto propio, derivado del usuario: en un nodo compartido el 11434 puede ser
+# el servidor de otra persona, y entonces el trabajo usaría (o modificaría) sus
+# modelos sin darse cuenta.
+OLLAMA_PORT="${OLLAMA_PORT:-$((20000 + $(id -u) % 10000))}"
 export OLLAMA_HOST="127.0.0.1:$OLLAMA_PORT"
 export OLLAMA_BASE_URL="http://$OLLAMA_HOST"
-"${OLLAMA_BIN:-ollama}" serve > "logs/ollama-${SLURM_JOB_ID:-local}.log" 2>&1 &
+OLLAMA_LOG="logs/ollama-${SLURM_JOB_ID:-local}.log"
+
+port_in_use() {
+    python -c "import socket, sys; s = socket.socket(); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" \
+        "$OLLAMA_PORT"
+}
+if port_in_use; then
+    echo "El puerto $OLLAMA_PORT ya está en uso en $(hostname) (¿otro servidor de Ollama?). \
+Define otro con --export=ALL,OLLAMA_PORT=<puerto>." >&2
+    exit 1
+fi
+
+"${OLLAMA_BIN:-ollama}" serve > "$OLLAMA_LOG" 2>&1 &
 OLLAMA_PID=$!
 
 ollama_ready() {
@@ -82,10 +109,12 @@ for _ in $(seq 1 60); do
     ollama_ready && break
     sleep 2
 done
-if ! ollama_ready; then
-    echo "Ollama no respondió en $OLLAMA_BASE_URL; revisa logs/ollama-${SLURM_JOB_ID:-local}.log" >&2
+# Si nuestro proceso terminó, quien responde no es nuestro servidor.
+if ! kill -0 "$OLLAMA_PID" 2>/dev/null || ! ollama_ready; then
+    echo "Ollama no inició en $OLLAMA_BASE_URL; revisa $OLLAMA_LOG" >&2
     exit 1
 fi
+echo "Ollama propio en $OLLAMA_BASE_URL (proceso $OLLAMA_PID)."
 
 # --- Comando --------------------------------------------------------------------------
 if [[ $# -eq 0 ]]; then

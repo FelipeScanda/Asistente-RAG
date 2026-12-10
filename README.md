@@ -187,8 +187,9 @@ evaluación final, para no sobreajustarlo a ellas.
 
 Pasos:
 
-1. Copiar el repositorio a `/mnt/beegfs/home/fscanda/RAG-demo/` y crear el
-   entorno Python 3.11 (`~/software/rag-env`) con `pip install -r requirements.txt`.
+1. Copiar el repositorio a `/mnt/beegfs/home/fscanda/RAG-demo/` y preparar el
+   entorno Python 3.11 (`~/software/rag-env`, de micromamba o venv) con
+   `pip install -r requirements.txt`. `genomia.sbatch` acepta ambos tipos.
 2. Descargar los modelos con `ollama pull qwen3:8b` en un nodo con internet
    (los nodos de cómputo pueden no tenerlo) y, si corresponde, definir
    `OLLAMA_MODELS`.
@@ -227,7 +228,8 @@ la base oficial, no abre puertos de red (solo un socket local con permisos 700)
 y la autorización de escritura se limita a la carga en esa instancia.
 
 ```bash
-source ~/software/rag-env/bin/activate
+eval "$(micromamba shell hook -s bash)"       # el entorno del clúster es de micromamba
+micromamba activate ~/software/rag-env
 scripts/base_prueba.sh crear            # una vez (unos segundos)
 sbatch --export=ALL,BASE_PRUEBA_DIR=$HOME/genomia-prueba scripts/genomia.sbatch \
     python -m scripts.check_cluster --base-prueba
