@@ -1,0 +1,29 @@
+{
+  "run_id": "qwen35-4b-2026-12-09",
+  "started_at": "2026-12-09T20:40:33.880873+00:00",
+  "git": {
+    "commit": "a7f3d97c9a83d64a7031ff9af12d1605636df3e3",
+    "dirty": true
+  },
+  "queries_file": "evaluation/queries.jsonl",
+  "queries_sha256": "76ea748959712391cc6e0c9164b11e257493ea19c1f6e88cf352fbb001fcc464",
+  "llm_model": "qwen3.5:4b",
+  "extraction_model": "qwen3.5:4b",
+  "ollama_num_ctx": 16384,
+  "max_tool_calls": 3,
+  "max_tool_rounds": 2,
+  "max_evidence_chars": 2000,
+  "max_turn_evidence_chars": 8000,
+  "prompt_version": "16072cd5a706",
+  "tools": [
+    "buscar_estructuradamente",
+    "consultar_frecuencia_poblacional",
+    "comparar_frecuencias",
+    "resumir_gen",
+    "listar_poblaciones",
+    "consultar_release",
+    "definir_termino_variante",
+    "buscar_en_internet"
+  ],
+  "continues": "qwen35-4b-piloto (A, C, F, H); el resto se ejecutó después con la misma configuración"
+}

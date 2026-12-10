@@ -1,0 +1,28 @@
+{
+  "run_id": "condiciones-2026-12-07",
+  "started_at": "2026-12-07T17:03:50.684279+00:00",
+  "git": {
+    "commit": "b4e89b89f39f01247fd229a2b0f10edaa759f662",
+    "dirty": true
+  },
+  "queries_file": "evaluation/condition_queries.jsonl",
+  "queries_sha256": "a6cf654c15bdcc1817455cd831f50d471b002d80658d1fc2197f13f0ced57d2b",
+  "llm_model": "qwen3:8b",
+  "extraction_model": "qwen3:8b",
+  "ollama_num_ctx": 16384,
+  "max_tool_calls": 3,
+  "max_tool_rounds": 2,
+  "max_evidence_chars": 2000,
+  "max_turn_evidence_chars": 8000,
+  "prompt_version": "16072cd5a706",
+  "tools": [
+    "buscar_estructuradamente",
+    "consultar_frecuencia_poblacional",
+    "comparar_frecuencias",
+    "resumir_gen",
+    "listar_poblaciones",
+    "consultar_release",
+    "definir_termino_variante",
+    "buscar_en_internet"
+  ]
+}
