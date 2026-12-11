@@ -16,6 +16,7 @@ from catalog import gene_summary, published_releases
 from config import (
     EXTRACTION_MODEL,
     LLM_MODEL,
+    LLM_REASONING,
     MAX_EVIDENCE_CHARS,
     MAX_TOOL_CALLS,
     MAX_TOOL_ROUNDS,
@@ -553,7 +554,7 @@ LLM = ChatOllama(
     model=LLM_MODEL,
     base_url=OLLAMA_BASE_URL,
     temperature=0,
-    reasoning=False,
+    reasoning=LLM_REASONING,
     num_ctx=OLLAMA_NUM_CTX,
     client_kwargs={"timeout": OLLAMA_TIMEOUT},
 )
@@ -714,6 +715,7 @@ def answer_question(query, session):
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "llm_model": LLM_MODEL,
         "extraction_model": EXTRACTION_MODEL,
+        "llm_reasoning": LLM_REASONING,
         "prompt_version": PROMPT_VERSION,
         "query": query,
         "tool_calls": [],

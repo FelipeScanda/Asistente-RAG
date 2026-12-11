@@ -93,6 +93,7 @@ def run_metadata(run_id, queries_path):
         "queries_sha256": hashlib.sha256(Path(queries_path).read_bytes()).hexdigest(),
         "llm_model": config.LLM_MODEL,
         "extraction_model": config.EXTRACTION_MODEL,
+        "llm_reasoning": config.LLM_REASONING,
         "ollama_num_ctx": config.OLLAMA_NUM_CTX,
         "max_tool_calls": config.MAX_TOOL_CALLS,
         "max_tool_rounds": config.MAX_TOOL_ROUNDS,

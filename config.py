@@ -39,6 +39,31 @@ LLM_MODEL = os.getenv("GENOMIA_LLM_MODEL", "qwen3:8b")
 # Modelo que usa LangExtract para extraer rs_id, gen y cromosoma.
 EXTRACTION_MODEL = os.getenv("GENOMIA_EXTRACTION_MODEL", LLM_MODEL)
 
+REASONING_LEVELS = ("low", "medium", "high")
+
+
+def _get_reasoning(name, default):
+    """Razonamiento del modelo de chat: false, true o un nivel (low/medium/high).
+
+    qwen3 permite apagarlo (false, lo evaluado en v3). Los modelos gpt-oss no
+    lo apagan del todo y aceptan solo niveles; "low" es el más rápido.
+    """
+
+    value = (os.getenv(name) or default).strip().lower()
+    if value in ("false", "0", "no"):
+        return False
+    if value in ("true", "1", "yes", "si", "sí"):
+        return True
+    if value in REASONING_LEVELS:
+        return value
+    raise ValueError(
+        f"{name} debe ser false, true, low, medium o high; se recibió {value!r}."
+    )
+
+
+# Razonamiento del modelo de chat (LangExtract siempre lo pide desactivado).
+LLM_REASONING = _get_reasoning("GENOMIA_LLM_REASONING", "false")
+
 # PostgreSQL: cadena libpq o URL, por ejemplo
 #   "dbname=genomia host=/tmp"                      (local)
 #   "dbname=genomia host=/ruta/al/socket port=5433" (clúster)

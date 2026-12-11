@@ -120,3 +120,31 @@ class ReadOnlyConnectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReasoningConfigTests(unittest.TestCase):
+    """GENOMIA_LLM_REASONING: false para qwen3 (v3) o un nivel para gpt-oss."""
+
+    def read(self, value):
+        from unittest import mock
+        import config
+        env = {} if value is None else {"GENOMIA_LLM_REASONING": value}
+        with mock.patch.dict(os.environ, env, clear=False):
+            if value is None:
+                os.environ.pop("GENOMIA_LLM_REASONING", None)
+            return config._get_reasoning("GENOMIA_LLM_REASONING", "false")
+
+    def test_default_is_disabled_as_in_v3(self):
+        self.assertIs(self.read(None), False)
+
+    def test_levels_for_gpt_oss(self):
+        self.assertEqual(self.read("low"), "low")
+        self.assertEqual(self.read(" HIGH "), "high")
+
+    def test_booleans(self):
+        self.assertIs(self.read("false"), False)
+        self.assertIs(self.read("true"), True)
+
+    def test_invalid_value_fails_clearly(self):
+        with self.assertRaisesRegex(ValueError, "GENOMIA_LLM_REASONING"):
+            self.read("rapido")

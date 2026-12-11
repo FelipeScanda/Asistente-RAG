@@ -8,6 +8,11 @@
 #   sbatch scripts/genomia.sbatch python -m scripts.check_cluster --pregunta "¿Qué sabes de rs671?"
 #   sbatch scripts/genomia.sbatch python -m evaluation.run_queries --run-id cluster-AAAA-MM-DD
 #
+# Las variables de .env se cargan solo si no vienen ya definidas: lo que se pase
+# con --export tiene prioridad. Ejemplo, probar otro modelo sin editar .env:
+#   sbatch --export=ALL,GENOMIA_LLM_MODEL=qwen3:30b,GENOMIA_EXTRACTION_MODEL=qwen3:30b \
+#       scripts/genomia.sbatch python -m scripts.check_cluster
+#
 # Variables opcionales (en .env o con sbatch --export=ALL,VAR=valor):
 #   PROJECT_DIR     raíz del proyecto (por omisión, el directorio desde el que se envía)
 #   PYTHON_ENV      entorno de Python, venv o micromamba (por omisión ~/software/rag-env)
@@ -40,8 +45,16 @@ PROJECT_DIR="${PROJECT_DIR:-${SLURM_SUBMIT_DIR:-$PWD}}"
 cd "$PROJECT_DIR"
 mkdir -p logs
 
+# Carga .env sin pisar lo que ya viene definido (por ejemplo con
+# sbatch --export=ALL,GENOMIA_LLM_MODEL=...): así se prueba otro modelo sin
+# editar .env.
 if [[ -f .env ]]; then
-    set -a; source .env; set +a
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)= ]] || continue
+        name="${BASH_REMATCH[1]}"
+        [[ -n "${!name+x}" ]] && continue
+        eval "export $line"
+    done < .env
 fi
 # Nunca se autoriza escribir en la base desde el clúster.
 unset GENOMIA_ALLOW_TEST_DATA_WRITES
