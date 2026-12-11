@@ -1,0 +1,28 @@
+{
+  "run_id": "v3-2026-12-02",
+  "started_at": "2026-12-02T22:12:09.760936+00:00",
+  "git": {
+    "commit": "e2d0dea4f3ef99aa6bbd74a3e593fcbeb9779c96",
+    "dirty": true
+  },
+  "queries_file": "evaluation/queries.jsonl",
+  "queries_sha256": "76ea748959712391cc6e0c9164b11e257493ea19c1f6e88cf352fbb001fcc464",
+  "llm_model": "qwen3:8b",
+  "extraction_model": "qwen3:8b",
+  "ollama_num_ctx": 16384,
+  "max_tool_calls": 3,
+  "max_tool_rounds": 2,
+  "max_evidence_chars": 2000,
+  "max_turn_evidence_chars": 8000,
+  "prompt_version": "16072cd5a706",
+  "tools": [
+    "buscar_estructuradamente",
+    "consultar_frecuencia_poblacional",
+    "comparar_frecuencias",
+    "resumir_gen",
+    "listar_poblaciones",
+    "consultar_release",
+    "definir_termino_variante",
+    "buscar_en_internet"
+  ]
+}
