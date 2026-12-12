@@ -1,9 +1,11 @@
 """Pruebas del procedimiento de evaluación ASTRID (sin LLM ni base de datos)."""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from evaluation.judge import (
     answer_without_references,
@@ -19,8 +21,8 @@ from evaluation.metrics import (
     refusal_correct,
 )
 from evaluation.probe_conditions import analyze, summarize
-from evaluation.report import expected_tools_used, score_run
-from evaluation.run_queries import group_units, select_items
+from evaluation.report import compare_speed, expected_tools_used, llm_speed, score_run, speed_table
+from evaluation.run_queries import group_units, ollama_server_settings, select_items
 
 
 class MetricTests(unittest.TestCase):
@@ -219,6 +221,61 @@ class ConditionProbeTests(unittest.TestCase):
         text = summarize(rows)
         self.assertIn("- concepto: aciertos 1/1, cobertura media 100%", text)
         self.assertIn("- negativo: aciertos 1/1", text)
+
+
+class SpeedTests(unittest.TestCase):
+
+    def test_llm_speed_weights_by_time(self):
+        records = [
+            {"llm_calls": [{"prompt_tokens": 4000, "prompt_ms": 2000,
+                            "output_tokens": 100, "output_ms": 5000, "load_ms": 10}]},
+            {"llm_calls": [{"prompt_tokens": 2000, "prompt_ms": 1000,
+                            "output_tokens": 300, "output_ms": 15000, "load_ms": 14000}]},
+        ]
+        speed = llm_speed(records)
+        self.assertAlmostEqual(speed["prompt_tokens_per_s"], 2000.0)
+        self.assertAlmostEqual(speed["output_tokens_per_s"], 20.0)
+        self.assertAlmostEqual(speed["output_share"], 20000 / 23000)
+        self.assertEqual(speed["reloads"], 1)
+
+    def test_llm_speed_without_calls(self):
+        speed = llm_speed([{"llm_calls": []}, {}])
+        self.assertIsNone(speed["output_tokens_per_s"])
+        self.assertEqual(speed["calls"], 0)
+
+    def test_compare_speed_uses_common_items(self):
+        def write_run(directory, name, entries, server):
+            run_dir = Path(directory) / name
+            run_dir.mkdir()
+            if server is not False:
+                (run_dir / "run.json").write_text(json.dumps({"llm_model": "m", "ollama_server": server}))
+            with open(run_dir / "results.jsonl", "w") as output:
+                for item_id, output_ms in entries:
+                    entry = result(item_id, "¿?", "x [1].")
+                    entry["record"]["llm_calls"] = [{"prompt_tokens": 1000, "prompt_ms": 500,
+                                                     "output_tokens": 100, "output_ms": output_ms}]
+                    output.write(json.dumps(entry) + "\n")
+            return run_dir
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = write_run(directory, "base", [("A-001", 5000), ("A-002", 5000)], False)
+            new = write_run(directory, "kv", [("A-001", 4000)],
+                            {"OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0"})
+            rows = compare_speed([base, new])
+            all_rows = compare_speed([base, new], common_only=False)
+
+        self.assertEqual([row["items"] for row in rows], [1, 1])
+        self.assertEqual([row["items"] for row in all_rows], [2, 1])
+        self.assertEqual(rows[0]["kv_cache_type"], "no registrado")
+        self.assertEqual(rows[1]["kv_cache_type"], "q8_0")
+        self.assertAlmostEqual(rows[1]["output_tokens_per_s"], 25.0)
+        self.assertIn("25.0 (+25 %)", "\n".join(speed_table(rows)))
+
+    def test_ollama_server_settings_reads_environment(self):
+        with mock.patch.dict(os.environ, {"OLLAMA_KV_CACHE_TYPE": "q8_0"}, clear=False):
+            os.environ.pop("OLLAMA_FLASH_ATTENTION", None)
+            settings = ollama_server_settings()
+        self.assertEqual(settings, {"OLLAMA_FLASH_ATTENTION": None, "OLLAMA_KV_CACHE_TYPE": "q8_0"})
 
 
 if __name__ == "__main__":

@@ -20,6 +20,14 @@
 #   OLLAMA_MODELS   carpeta con los modelos ya descargados (los nodos pueden no tener internet)
 #   OLLAMA_PORT     puerto de Ollama en el nodo (por omisión 20000 + UID % 10000, propio
 #                   del usuario; el trabajo se detiene si está ocupado)
+#   OLLAMA_FLASH_ATTENTION  1 para forzar flash attention (sin definir: "auto",
+#                   Ollama la activa si la GPU la admite)
+#   OLLAMA_KV_CACHE_TYPE    f16 (por omisión), q8_0 o q4_0: caché KV cuantizada;
+#                   requiere flash attention. Ejemplo:
+#     sbatch --export=ALL,OLLAMA_FLASH_ATTENTION=1,OLLAMA_KV_CACHE_TYPE=q8_0 \
+#         scripts/genomia.sbatch python -m evaluation.run_queries --run-id ...
+#                   Al terminar, el trabajo muestra lo que Ollama aplicó de
+#                   verdad (líneas flash_attn y K (tipo) de su log).
 #   BASE_PRUEBA_DIR base de PRUEBA creada con scripts/base_prueba.sh: el trabajo
 #                   la inicia en el nodo, la usa en vez de GENOMIA_DATABASE_URL y
 #                   la detiene al terminar. Ejemplo:
@@ -76,7 +84,17 @@ echo "Python: $(command -v python) ($(python --version 2>&1))"
 echo "Nodo: $(hostname) · trabajo ${SLURM_JOB_ID:-local} · GPU: ${CUDA_VISIBLE_DEVICES:-ninguna}"
 command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
 
+# Lo que Ollama aplicó de verdad al cargar el modelo (la variable puede
+# ignorarse, por ejemplo si la GPU no admite flash attention).
+ollama_applied() {
+    [[ -f "${OLLAMA_LOG:-}" ]] || return 0
+    echo "Configuración aplicada por Ollama (de $OLLAMA_LOG):"
+    grep -iE "flash_attn|flash attention|K \((f16|q8_0|q4_0)\)|kv cache type" "$OLLAMA_LOG" \
+        | sed 's/^/  /' | sort -u | head -n 10 || true
+}
+
 cleanup() {
+    ollama_applied
     [[ -n "${OLLAMA_PID:-}" ]] && kill "$OLLAMA_PID" 2>/dev/null || true
     if [[ -n "${BASE_PRUEBA_DIR:-}" ]]; then
         scripts/base_prueba.sh detener || true
@@ -110,6 +128,22 @@ if port_in_use; then
 Define otro con --export=ALL,OLLAMA_PORT=<puerto>." >&2
     exit 1
 fi
+
+# Flash attention y caché KV: las lee el servidor de Ollama desde el entorno.
+case "${OLLAMA_KV_CACHE_TYPE:-}" in
+    ""|f16|q8_0|q4_0) ;;
+    *) echo "OLLAMA_KV_CACHE_TYPE=$OLLAMA_KV_CACHE_TYPE no es válido (f16, q8_0 o q4_0)." >&2
+       exit 1 ;;
+esac
+if [[ -n "${OLLAMA_KV_CACHE_TYPE:-}" && "$OLLAMA_KV_CACHE_TYPE" != f16 \
+      && "${OLLAMA_FLASH_ATTENTION:-}" =~ ^(0|false|FALSE|False)$ ]]; then
+    echo "Aviso: la caché KV $OLLAMA_KV_CACHE_TYPE requiere flash attention; Ollama \
+puede ignorarla con OLLAMA_FLASH_ATTENTION=$OLLAMA_FLASH_ATTENTION." >&2
+fi
+echo "Ollama: flash attention ${OLLAMA_FLASH_ATTENTION:-sin definir (auto)} · \
+caché KV ${OLLAMA_KV_CACHE_TYPE:-sin definir (f16)}"
+[[ -n "${OLLAMA_FLASH_ATTENTION:-}" ]] && export OLLAMA_FLASH_ATTENTION
+[[ -n "${OLLAMA_KV_CACHE_TYPE:-}" ]] && export OLLAMA_KV_CACHE_TYPE
 
 "${OLLAMA_BIN:-ollama}" serve > "$OLLAMA_LOG" 2>&1 &
 OLLAMA_PID=$!

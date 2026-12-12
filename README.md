@@ -123,6 +123,7 @@ python -m evaluation.judge validate evaluation/runs/<nombre>
 python -m evaluation.report score evaluation/runs/<nombre>      # → report.md, summary.json
 python -m evaluation.report sample evaluation/runs/<nombre>     # → manual_review.csv
 python -m evaluation.report agreement evaluation/runs/<nombre>  # kappa juez vs. revisión manual
+python -m evaluation.report speed evaluation/runs/<base> evaluation/runs/<otra>  # velocidad, sin juicio
 ```
 
 - Las consultas se generan desde la base con plantillas (categorías A–F y H);
@@ -149,6 +150,48 @@ computador local:
 Los resultados contienen evidencias de la base oficial (datos genéticos
 agregados, sin datos de participantes) y se envían al servicio de Claude al
 juzgarlos: confirma que el uso de los datos de GenomIA lo permite.
+
+### Velocidad: flash attention y caché KV
+
+Flash attention y el tipo de caché KV son opciones del **servidor** de Ollama
+(`ollama serve`), no del cliente: se definen con variables de entorno al
+iniciarlo, y no cambian el modelo, el prompt ni el flujo.
+
+| Variable | Valores | Sin definir |
+|---|---|---|
+| `OLLAMA_FLASH_ATTENTION` | `1` fuerza flash attention | `auto`: Ollama la activa si la GPU la admite |
+| `OLLAMA_KV_CACHE_TYPE` | `f16`, `q8_0` (mitad de memoria), `q4_0` | `f16` |
+
+La caché cuantizada requiere flash attention; si no está activa, Ollama la
+ignora. Con Ollama 0.34.4 en el Mac (Metal), `auto` ya activa flash attention
+(medido el 2026-12-11) y `q8_0` reduce la caché KV de qwen3:8b con 16.384
+tokens de 2.304 a 1.224 MiB.
+
+- **Clúster**: `sbatch --export=ALL,OLLAMA_FLASH_ATTENTION=1,OLLAMA_KV_CACHE_TYPE=q8_0 scripts/genomia.sbatch ...`.
+  El trabajo valida los valores y, al terminar, muestra lo que Ollama aplicó
+  de verdad (líneas `flash_attn`, "Flash Attention enabled" y `K (tipo)` de
+  `logs/ollama-<id>.log`). Con `auto`, solo la línea "Flash Attention
+  enabled" confirma que se activó.
+- **Local**: `OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve`
+  (y exportar las mismas variables en la terminal de `run_queries`, que las
+  registra; con `brew services` no se aplican).
+
+**Resultado en la Tesla P40 (qwen3:8b, 2026-12-12):** sin mejora. La corrida
+`cluster-p40-kvq8-2026-12-12` (flash attention forzada y caché `q8_0`,
+confirmadas en el log de Ollama) escribe a 21,2 tokens/s y tarda 17,4 s de
+media, igual que `cluster-p40-2026-12-10` con los valores por omisión. La
+calidad se mantiene (CR 100 %, CF 95,3 %, RA y F1 de abstención 100 %).
+`q8_0` solo ahorra memoria (caché KV de 2.304 a 1.224 MiB), que en la P40 no
+es el límite: lo lento es escribir la respuesta. Por eso se mantienen los
+valores por omisión (variables sin definir en `.env`).
+
+`run_queries` guarda las variables en `run.json` (`ollama_server`), y
+`report speed` compara ejecuciones sobre las mismas preguntas: latencia,
+tokens/s de lectura del contexto y de escritura, y recargas del modelo. La
+escritura de tokens/s es la medida más limpia (no depende de la red ni del
+largo de las respuestas). Un cambio de configuración solo se adopta si la
+evaluación completa (93 preguntas, juicio de Claude) mantiene RA y F1 de
+abstención en 100 % y CF de al menos ~93 %.
 
 ### Prompt congelado
 

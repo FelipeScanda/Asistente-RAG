@@ -5,6 +5,7 @@ Uso (desde la raíz del proyecto):
     python -m evaluation.report score evaluation/runs/piloto
     python -m evaluation.report sample evaluation/runs/piloto [--fraction 0.2]
     python -m evaluation.report agreement evaluation/runs/piloto
+    python -m evaluation.report speed evaluation/runs/base evaluation/runs/kv-q8
 
 - ``score``: combina resultados, juicios y la conducta esperada; escribe
   ``scores.jsonl``, ``summary.json`` y ``report.md``.
@@ -12,6 +13,9 @@ Uso (desde la raíz del proyecto):
   (``manual_review.csv``), sin las etiquetas del juez.
 - ``agreement``: con la planilla completada, calcula la concordancia
   (kappa de Cohen) entre el juez y la revisión manual.
+- ``speed``: compara la velocidad de varias ejecuciones (no requiere juicio)
+  sobre las preguntas que todas respondieron: latencia y tokens/s de lectura
+  del contexto y de escritura del LLM. La calidad se compara con ``score``.
 """
 
 import argparse
@@ -141,6 +145,114 @@ def aggregate(rows):
     }
 
 
+# Una llamada cuya carga dura más que esto implica que Ollama recargó el modelo.
+RELOAD_THRESHOLD_MS = 1000
+NOT_RECORDED = "no registrado"
+
+
+def llm_speed(records):
+    """Velocidad del LLM en un conjunto de turnos, desde ``llm_calls``.
+
+    Los tokens/s se calculan como total de tokens / total de tiempo (no como
+    promedio de razones), para que las llamadas largas pesen lo que duran.
+    La lectura (prefill) procesa el contexto; la escritura (decode) genera la
+    respuesta token a token. No incluyen LangExtract, la base ni PubMed:
+    aíslan al LLM de la red y de la longitud de las respuestas.
+    """
+
+    calls = [call for record in records for call in (record.get("llm_calls") or [])]
+    prompt_tokens = sum(c.get("prompt_tokens") or 0 for c in calls if c.get("prompt_ms"))
+    prompt_ms = sum(c.get("prompt_ms") or 0 for c in calls if c.get("prompt_tokens"))
+    output_tokens = sum(c.get("output_tokens") or 0 for c in calls if c.get("output_ms"))
+    output_ms = sum(c.get("output_ms") or 0 for c in calls if c.get("output_tokens"))
+    llm_ms = prompt_ms + output_ms
+    return {
+        "calls": len(calls),
+        "prompt_tokens_per_s": prompt_tokens / prompt_ms * 1000 if prompt_ms else None,
+        "output_tokens_per_s": output_tokens / output_ms * 1000 if output_ms else None,
+        "output_tokens_mean": output_tokens / len(calls) if calls else None,
+        "output_share": output_ms / llm_ms if llm_ms else None,
+        "reloads": sum(1 for c in calls if (c.get("load_ms") or 0) > RELOAD_THRESHOLD_MS),
+    }
+
+
+def compare_speed(run_dirs, common_only=True):
+    """Velocidad de cada ejecución, por defecto solo en las preguntas que todas
+    respondieron sin error (para comparar lo mismo)."""
+
+    runs = []
+    for run_dir in run_dirs:
+        run_dir = Path(run_dir)
+        metadata_path = run_dir / "run.json"
+        metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else {}
+        records = {r["item"]["id"]: r["record"] for r in load_results(run_dir)
+                   if r.get("record") and r["record"].get("status") == "ok"}
+        runs.append((run_dir, metadata, records))
+
+    ids = set.intersection(*(set(records) for _, _, records in runs)) if common_only else None
+    rows = []
+    for run_dir, metadata, records in runs:
+        selected = [record for item_id, record in records.items() if ids is None or item_id in ids]
+        # Las ejecuciones anteriores a este registro no guardan la configuración
+        # del servidor: no se puede suponer cuál era.
+        server = metadata.get("ollama_server")
+        rows.append({
+            "run": run_dir.name,
+            "model": metadata.get("llm_model"),
+            "flash_attention": NOT_RECORDED if server is None
+            else server.get("OLLAMA_FLASH_ATTENTION") or "auto",
+            "kv_cache_type": NOT_RECORDED if server is None
+            else server.get("OLLAMA_KV_CACHE_TYPE") or "f16",
+            "items": len(selected),
+            "latency_ms": describe([r.get("latency_ms") for r in selected]),
+            **llm_speed(selected),
+        })
+    return rows
+
+
+def speed_table(rows):
+    def number(value, digits=1):
+        return "—" if value is None else f"{value:.{digits}f}"
+
+    base = rows[0]
+
+    def change(row, value, base_value):
+        if row is base or not value or not base_value:
+            return ""
+        return f" ({(value / base_value - 1) * 100:+.0f} %)"
+
+    lines = [
+        "| Ejecución | Flash attention | Caché KV | n | Latencia media (s) | Mediana (s) "
+        "| Lectura (tokens/s) | Escritura (tokens/s) | Tokens escritos por llamada "
+        "| % del tiempo del LLM escribiendo | Recargas |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for row in rows:
+        mean, median = row["latency_ms"]["mean"], row["latency_ms"]["median"]
+        base_mean = base["latency_ms"]["mean"]
+        lines.append(
+            f"| {row['run']} | {row['flash_attention']} | {row['kv_cache_type']} "
+            f"| {row['items']} "
+            f"| {number(mean and mean / 1000)}{change(row, mean, base_mean)} "
+            f"| {number(median and median / 1000)} "
+            f"| {number(row['prompt_tokens_per_s'], 0)}{change(row, row['prompt_tokens_per_s'], base['prompt_tokens_per_s'])} "
+            f"| {number(row['output_tokens_per_s'])}{change(row, row['output_tokens_per_s'], base['output_tokens_per_s'])} "
+            f"| {number(row['output_tokens_mean'], 0)} "
+            f"| {percent(row['output_share'])} | {row['reloads']} |"
+        )
+    return lines
+
+
+def command_speed(args):
+    rows = compare_speed(args.run_dirs, common_only=not args.all_items)
+    print("\n".join(speed_table(rows)))
+    if not args.all_items:
+        print(f"\nPreguntas comparadas: {rows[0]['items']} (las respondidas sin error en todas).")
+    print("'auto' y 'f16': variables sin definir (valores por omisión de Ollama). "
+          f"'{NOT_RECORDED}': ejecución anterior a este registro. Lo aplicado de verdad "
+          "está en el log de Ollama de cada trabajo.")
+
+
 def percent(value):
     return "—" if value is None else f"{value * 100:.1f} %"
 
@@ -173,6 +285,10 @@ def markdown_report(run_dir, rows, overall, by_category):
         f"- Modelo: `{metadata['llm_model']}` · extracción: `{metadata['extraction_model']}`",
         f"- Prompt: `{metadata['prompt_version']}` · commit: `{metadata['git']['commit']}`"
         + (" (con cambios sin commit)" if metadata["git"]["dirty"] else ""),
+        *([f"- Ollama: flash attention "
+           f"{metadata['ollama_server'].get('OLLAMA_FLASH_ATTENTION') or 'sin definir (auto)'} · "
+           f"caché KV {metadata['ollama_server'].get('OLLAMA_KV_CACHE_TYPE') or 'sin definir (f16)'}"]
+          if "ollama_server" in metadata else []),
         f"- Turnos: {overall['items']} · juzgados: {overall['judged']} · con error: {overall['errors']}",
         "",
         "## Métricas ASTRID", "",
@@ -325,6 +441,11 @@ def main():
         if name == "sample":
             command.add_argument("--fraction", type=float, default=0.2)
         command.set_defaults(handler=handler)
+    speed = commands.add_parser("speed", help="compara la velocidad de varias ejecuciones")
+    speed.add_argument("run_dirs", nargs="+", help="la primera es la referencia")
+    speed.add_argument("--all-items", action="store_true",
+                       help="usa todas las preguntas de cada ejecución, no solo las comunes")
+    speed.set_defaults(handler=command_speed)
     args = parser.parse_args()
     args.handler(args)
 

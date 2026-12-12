@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -84,6 +85,25 @@ def git_state():
         return {"commit": None, "dirty": None}
 
 
+# Variables que lee el SERVIDOR de Ollama ("ollama serve"), no este cliente.
+# Sin definir, Ollama usa flash attention "auto" y caché KV f16.
+OLLAMA_SERVER_VARIABLES = ("OLLAMA_FLASH_ATTENTION", "OLLAMA_KV_CACHE_TYPE")
+
+
+def ollama_server_settings():
+    """Flash attention y tipo de caché KV con que se configuró el servidor.
+
+    Ollama no las expone por su API, así que se registran desde el entorno de
+    este proceso. Es exacto con ``scripts/genomia.sbatch``, que levanta Ollama
+    con el mismo entorno; si el servidor se inició aparte (``ollama serve`` en
+    otra terminal), hay que exportar las mismas variables aquí. Lo que el
+    servidor aplicó de verdad queda en su log (``flash_attn``, ``K (q8_0)``).
+    ``None`` significa "sin definir" (valor por omisión del servidor).
+    """
+
+    return {name: os.environ.get(name) or None for name in OLLAMA_SERVER_VARIABLES}
+
+
 def run_metadata(run_id, queries_path):
     return {
         "run_id": run_id,
@@ -95,6 +115,7 @@ def run_metadata(run_id, queries_path):
         "extraction_model": config.EXTRACTION_MODEL,
         "llm_reasoning": config.LLM_REASONING,
         "ollama_num_ctx": config.OLLAMA_NUM_CTX,
+        "ollama_server": ollama_server_settings(),
         "max_tool_calls": config.MAX_TOOL_CALLS,
         "max_tool_rounds": config.MAX_TOOL_ROUNDS,
         "max_evidence_chars": config.MAX_EVIDENCE_CHARS,
