@@ -219,13 +219,14 @@ pasa de tiempo, por ejemplo con el nodo cargado, Ollama cae a Vulkan, que en
 NVIDIA es mucho más lento, y el resumen lo avisa. Esa corrida no sirve para
 medir la velocidad de la tarjeta. Pasó en la A100 el 2026-12-13: carga del
 modelo de 72 s y 37,6 s en la pregunta de prueba, frente a ~8 s en la V100S.
-Se puede fijar la librería con `OLLAMA_LLM_LIBRARY=cuda_v12` (sin
-autodetección) y, para que una carga lenta no corte la primera pregunta, subir
-`OLLAMA_TIMEOUT` (120 s por omisión):
-
-```bash
-sbatch --gres=gpu:a100:1 --export=ALL,BASE_PRUEBA_DIR=$HOME/genomia-prueba,OLLAMA_TIMEOUT=600,OLLAMA_LLM_LIBRARY=cuda_v12 scripts/genomia.sbatch python -m scripts.check_cluster --base-prueba --pregunta "¿Qué sabes de rs671?"
-```
+Fijar la librería con `OLLAMA_LLM_LIBRARY=cuda_v12` no lo resuelve: la
+detección de CUDA vuelve a pasarse de tiempo y, sin Vulkan, Ollama queda solo
+en la CPU (trabajo 1152006, 2026-12-13). Mientras la detección de CUDA falle
+en un nodo, ese nodo no sirve para medir velocidad: hay que reintentar cuando
+esté libre (`squeue -w <nodo>`) o usar otra tarjeta. Si la primera carga es
+lenta pero CUDA funciona, subir `OLLAMA_TIMEOUT` (120 s por omisión, por
+ejemplo `--export=ALL,...,OLLAMA_TIMEOUT=600`) evita que corte la primera
+pregunta.
 
 **Resultado en la V100S (2026-12-12, valores por omisión de Ollama):**
 

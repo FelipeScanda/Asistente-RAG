@@ -29,9 +29,6 @@
 #                   Al terminar, el trabajo muestra lo que Ollama aplicó de
 #                   verdad (líneas flash_attn y K (tipo) de su log) y el backend
 #                   que usó (CUDA, Vulkan o CPU), con un aviso si no fue CUDA.
-#   OLLAMA_LLM_LIBRARY  librería de Ollama sin autodetección (p. ej. cuda_v12,
-#                   el nombre de la carpeta en lib/ollama), si la detección
-#                   automática cae a Vulkan en un nodo cargado.
 #   BASE_PRUEBA_DIR base de PRUEBA creada con scripts/base_prueba.sh: el trabajo
 #                   la inicia en el nodo, la usa en vez de GENOMIA_DATABASE_URL y
 #                   la detiene al terminar. Ejemplo:
