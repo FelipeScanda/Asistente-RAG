@@ -1,0 +1,33 @@
+{
+  "run_id": "cluster-v100s-2026-12-12",
+  "started_at": "2026-12-12T19:29:36.911409+00:00",
+  "git": {
+    "commit": "6db08ca6fe03ca964e0adbae72925138db61f9e8",
+    "dirty": true
+  },
+  "queries_file": "evaluation/queries.jsonl",
+  "queries_sha256": "76ea748959712391cc6e0c9164b11e257493ea19c1f6e88cf352fbb001fcc464",
+  "llm_model": "qwen3:8b",
+  "extraction_model": "qwen3:8b",
+  "llm_reasoning": false,
+  "ollama_num_ctx": 16384,
+  "ollama_server": {
+    "OLLAMA_FLASH_ATTENTION": null,
+    "OLLAMA_KV_CACHE_TYPE": null
+  },
+  "max_tool_calls": 3,
+  "max_tool_rounds": 2,
+  "max_evidence_chars": 2000,
+  "max_turn_evidence_chars": 8000,
+  "prompt_version": "16072cd5a706",
+  "tools": [
+    "buscar_estructuradamente",
+    "consultar_frecuencia_poblacional",
+    "comparar_frecuencias",
+    "resumir_gen",
+    "listar_poblaciones",
+    "consultar_release",
+    "definir_termino_variante",
+    "buscar_en_internet"
+  ]
+}

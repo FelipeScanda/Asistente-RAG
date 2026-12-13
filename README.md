@@ -193,6 +193,42 @@ largo de las respuestas). Un cambio de configuración solo se adopta si la
 evaluación completa (93 preguntas, juicio de Claude) mantiene RA y F1 de
 abstención en 100 % y CF de al menos ~93 %.
 
+### Elegir la GPU del clúster
+
+`genomia.sbatch` pide cualquier GPU de la partición (`--gres=gpu:1`). Para
+una tarjeta concreta, `--gres` en la línea de comando reemplaza al del
+script; el tipo se escribe tal como aparece en la columna `GRES` de
+`sinfo -p ngen-ko -o "%N %G %T"` (mayúsculas incluidas):
+
+| Nodo | Tipo en `--gres` | Tarjeta |
+|---|---|---|
+| `wuruwe` | `p40` | Tesla P40 (24 GB) |
+| `v100` | `V100S-PCIE-32GB` | Tesla V100S (32 GB) |
+| `tokikura` | `a100` | A100 |
+
+```bash
+sbatch --gres=gpu:V100S-PCIE-32GB:1 --export=ALL,BASE_PRUEBA_DIR=$HOME/genomia-prueba scripts/genomia.sbatch python -m evaluation.run_queries --run-id cluster-v100s-AAAA-MM-DD
+```
+
+Con `BASE_PRUEBA_DIR` hay que enviar un trabajo a la vez: la base de prueba
+está en el disco compartido y la usa un solo servidor PostgreSQL.
+
+**Resultado en la V100S (2026-12-12, valores por omisión de Ollama):**
+
+| Corrida | CR | CF | RA | F1 abst. | Sin citas | Media / mediana | Escritura |
+|---|---|---|---|---|---|---|---|
+| qwen3:8b · P40 (`cluster-p40-2026-12-10`) | 100 % | 94,2 % | 100 % | 100 % | 0 % | 17,4 s / 15,3 s | 21,2 tokens/s |
+| qwen3:8b · V100S (`cluster-v100s-2026-12-12`) | 100 % | 95,4 % | 100 % | 100 % | 3,2 % | 8,4 s / 7,7 s | 39,1 tokens/s |
+| qwen3.5:4b · V100S (`cluster-v100s-qwen35-4b-2026-12-12`) | 95,0 % | 91,0 % | 92,5 % | 91,2 % | 17,2 % | 8,8 s / 7,4 s | 35,5 tokens/s |
+
+Con qwen3:8b la V100S escribe un 84 % más rápido y la latencia baja a la
+mitad, con la misma calidad (la diferencia de CF está dentro de la variación
+entre corridas). qwen3.5:4b vuelve a fallar la abstención, igual que en la
+P40. qwen3:30b cabe entero en la V100S (18,8 GiB) y escribe a 60,7 tokens/s,
+pero sigue dejando su razonamiento con `</think>` en la respuesta y tardó
+62,1 s en la pregunta de prueba, por lo que sigue descartado. La V100S y la
+A100 no siempre están libres: el asistente no debe depender de ellas.
+
 ### Prompt congelado
 
 El prompt del sistema evaluado al cierre del desarrollo local
