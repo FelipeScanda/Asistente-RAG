@@ -213,6 +213,20 @@ sbatch --gres=gpu:V100S-PCIE-32GB:1 --export=ALL,BASE_PRUEBA_DIR=$HOME/genomia-p
 Con `BASE_PRUEBA_DIR` hay que enviar un trabajo a la vez: la base de prueba
 está en el disco compartido y la usa un solo servidor PostgreSQL.
 
+Al terminar, el trabajo muestra el **backend** con que Ollama usó la GPU
+(línea `Backend:` del resumen). Debe ser CUDA. Si la detección de CUDA se
+pasa de tiempo, por ejemplo con el nodo cargado, Ollama cae a Vulkan, que en
+NVIDIA es mucho más lento, y el resumen lo avisa. Esa corrida no sirve para
+medir la velocidad de la tarjeta. Pasó en la A100 el 2026-12-13: carga del
+modelo de 72 s y 37,6 s en la pregunta de prueba, frente a ~8 s en la V100S.
+Se puede fijar la librería con `OLLAMA_LLM_LIBRARY=cuda_v12` (sin
+autodetección) y, para que una carga lenta no corte la primera pregunta, subir
+`OLLAMA_TIMEOUT` (120 s por omisión):
+
+```bash
+sbatch --gres=gpu:a100:1 --export=ALL,BASE_PRUEBA_DIR=$HOME/genomia-prueba,OLLAMA_TIMEOUT=600,OLLAMA_LLM_LIBRARY=cuda_v12 scripts/genomia.sbatch python -m scripts.check_cluster --base-prueba --pregunta "¿Qué sabes de rs671?"
+```
+
 **Resultado en la V100S (2026-12-12, valores por omisión de Ollama):**
 
 | Corrida | CR | CF | RA | F1 abst. | Sin citas | Media / mediana | Escritura |

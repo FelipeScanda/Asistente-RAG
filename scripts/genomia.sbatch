@@ -27,7 +27,11 @@
 #     sbatch --export=ALL,OLLAMA_FLASH_ATTENTION=1,OLLAMA_KV_CACHE_TYPE=q8_0 \
 #         scripts/genomia.sbatch python -m evaluation.run_queries --run-id ...
 #                   Al terminar, el trabajo muestra lo que Ollama aplicó de
-#                   verdad (líneas flash_attn y K (tipo) de su log).
+#                   verdad (líneas flash_attn y K (tipo) de su log) y el backend
+#                   que usó (CUDA, Vulkan o CPU), con un aviso si no fue CUDA.
+#   OLLAMA_LLM_LIBRARY  librería de Ollama sin autodetección (p. ej. cuda_v12,
+#                   el nombre de la carpeta en lib/ollama), si la detección
+#                   automática cae a Vulkan en un nodo cargado.
 #   BASE_PRUEBA_DIR base de PRUEBA creada con scripts/base_prueba.sh: el trabajo
 #                   la inicia en el nodo, la usa en vez de GENOMIA_DATABASE_URL y
 #                   la detiene al terminar. Ejemplo:
@@ -86,9 +90,29 @@ command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total --f
 
 # Lo que Ollama aplicó de verdad al cargar el modelo (la variable puede
 # ignorarse, por ejemplo si la GPU no admite flash attention).
+# Backend con el que Ollama usa la GPU (CUDA, Vulkan o solo CPU), según su log.
+# Si la detección de CUDA se pasa de tiempo (nodo cargado), Ollama puede caer a
+# Vulkan, que en NVIDIA es mucho más lento: esa corrida no mide la GPU real.
+ollama_backend() {
+    local devices backends timeouts
+    devices=$(sed -nE 's/.*msg="inference compute".* library=([^ ]+).* description="([^"]*)".*/\1 (\2)/p' \
+        "$OLLAMA_LOG" | sort -u | paste -sd ';' - | sed 's/;/; /g')
+    backends=$(sed -nE 's/.*load_backend: loaded ([^ ]+) backend.*/\1/p' "$OLLAMA_LOG" \
+        | sort -u | paste -sd ',' - | sed 's/,/, /g')
+    timeouts=$(grep -c "GPU discovery watchdog timed out" "$OLLAMA_LOG" || true)
+    echo "  Backend: ${devices:-sin GPU detectada} · librerías cargadas: ${backends:-no registradas}"
+    if [[ "${timeouts:-0}" -gt 0 ]]; then
+        echo "  AVISO: la detección de GPU se pasó de tiempo ($timeouts intentos): nodo cargado o arranque lento."
+    fi
+    if command -v nvidia-smi >/dev/null && [[ -n "$devices$backends" && "$devices $backends" != *CUDA* ]]; then
+        echo "  AVISO: hay GPU NVIDIA pero Ollama no usó CUDA: la velocidad de este trabajo no es comparable."
+    fi
+}
+
 ollama_applied() {
     [[ -f "${OLLAMA_LOG:-}" ]] || return 0
     echo "Configuración aplicada por Ollama (de $OLLAMA_LOG):"
+    ollama_backend
     grep -iE "flash_attn|flash attention|K \((f16|q8_0|q4_0)\)|kv cache type" "$OLLAMA_LOG" \
         | sed 's/^/  /' | sort -u | head -n 10 || true
 }
