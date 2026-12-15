@@ -5,3 +5,4 @@ CLAUDE.md
 venv
 logs
 evaluation/runs
+evaluation/load

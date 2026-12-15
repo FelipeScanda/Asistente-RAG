@@ -316,6 +316,30 @@ def check_question(report, question):
     print("\n" + record["answer"])
 
 
+def check_api(report):
+    """Dependencias y clave de la API (api.py). Son avisos: la evaluación no las usa."""
+
+    section("API")
+    import importlib.metadata
+    import os
+
+    missing = []
+    for package in ("fastapi", "uvicorn"):
+        try:
+            report.ok(f"{package} {importlib.metadata.version(package)} instalado.")
+        except importlib.metadata.PackageNotFoundError:
+            missing.append(package)
+    if missing:
+        report.warn(
+            "Falta " + ", ".join(missing) + ": la API no funcionará. Instálalo en el entorno "
+            "desde un nodo con internet: pip install " + " ".join(missing)
+        )
+    if os.getenv("GENOMIA_API_KEY"):
+        report.ok("GENOMIA_API_KEY definida.")
+    else:
+        report.warn("GENOMIA_API_KEY no está definida: api.py no inicia sin ella (agrégala a .env).")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--sin-llm", action="store_true",
@@ -334,6 +358,7 @@ def main(argv=None):
         if ollama_ok and not args.sin_llm:
             check_tools(report, sample)
     check_pubmed(report)
+    check_api(report)
     if args.pregunta and ollama_ok and not args.sin_llm:
         check_question(report, args.pregunta)
 

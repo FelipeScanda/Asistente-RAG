@@ -185,11 +185,18 @@ Los dos ejemplos se prueban automáticamente contra la API servida por uvicorn
 | Segunda pregunta en la misma conversación mientras responde | HTTP 409 |
 | Desconexión tras 5 trozos (E-001) | Turno `cancelled`; la llamada a Ollama terminó en el momento de la desconexión; la cola quedó libre |
 
+## En el clúster
+
+`scripts/genomia.sbatch python api.py` levanta Ollama y la API en un nodo con
+GPU (ver `README.md`, "API en el clúster"). La API escucha solo en
+`127.0.0.1` del nodo, en un puerto propio del usuario; por ahora se llega a
+ella con un túnel SSH, que el trabajo muestra en su log.
+
 ## Pendiente
 
-- Ejecutar la API en el clúster y definir cómo llega la plataforma al nodo
-  (puertos, límite de tiempo de los trabajos de Slurm).
+- Definir cómo llega la plataforma al nodo del clúster (puertos, límite de
+  tiempo de los trabajos de Slurm, servidor permanente).
 - Medir varias preguntas en paralelo (`OLLAMA_NUM_PARALLEL`) en la P40 y la
-  V100S para elegir `GENOMIA_MAX_CONCURRENT`.
+  V100S con `scripts/load_test.py` para elegir `GENOMIA_MAX_CONCURRENT`.
 - La base de prueba tiene frecuencias chilenas **sintéticas** (`SYN_CHL_*`);
   la base oficial aún no está en producción.

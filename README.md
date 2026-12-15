@@ -419,6 +419,58 @@ python scripts/api_client.py      # chat de terminal contra la API (otra termina
 Rutas, eventos, errores, ejemplos (curl, JavaScript, Python) y resultados de
 las pruebas: [`docs/API.md`](docs/API.md).
 
+### API en el clúster
+
+1. Instalar las dependencias en el entorno (desde el nodo de acceso, que
+   tiene internet) y agregar `GENOMIA_API_KEY` al `.env` del clúster:
+
+   ```bash
+   eval "$(micromamba shell hook -s bash)"; micromamba activate ~/software/rag-env
+   pip install fastapi uvicorn
+   python -m scripts.check_cluster --sin-llm     # sección "API": dependencias y clave
+   ```
+
+2. Levantar la API en un nodo con GPU. `genomia.sbatch` le da un puerto
+   propio (`GENOMIA_API_PORT`, por omisión 30000 + UID % 10000) y muestra en
+   su log el túnel SSH para llegar a ella desde otro computador:
+
+   ```bash
+   sbatch --time=08:00:00 --export=ALL,BASE_PRUEBA_DIR=$HOME/genomia-prueba \
+       scripts/genomia.sbatch python api.py
+   ```
+
+   La API sigue escuchando solo en `127.0.0.1` del nodo. Cómo llegará la
+   plataforma GenomIA (puertos, límite de tiempo de Slurm) está por acordar.
+
+### Prueba de carga (`scripts/load_test.py`)
+
+Mide qué pasa cuando varios usuarios preguntan a la vez. Levanta la API en el
+mismo proceso y, por cada nivel de usuarios (1, 2 y 4 por omisión, 2 rondas),
+lanza esas preguntas al mismo tiempo por streaming. Registra el primer texto,
+la respuesta completa, la espera en la cola, los tokens/s por usuario y en
+total, y la memoria máxima de la GPU. También indica si una misma pregunta dio
+textos distintos según el nivel; si es así, esas respuestas hay que juzgarlas.
+
+La comparación útil es entre trabajos con distinto `OLLAMA_NUM_PARALLEL`
+(`genomia.sbatch` lo pasa a Ollama y lo usa como `GENOMIA_MAX_CONCURRENT`):
+
+```bash
+for n in 1 2 4; do
+  sbatch --export=ALL,OLLAMA_NUM_PARALLEL=$n,BASE_PRUEBA_DIR=$HOME/genomia-prueba \
+      scripts/genomia.sbatch python -m scripts.load_test --run-id carga-p40-par$n
+done
+```
+
+Con `BASE_PRUEBA_DIR` los trabajos se ejecutan de a uno (ver "Elegir la GPU
+del clúster"). Para la V100S, agregar `--gres=gpu:V100S-PCIE-32GB:1`. Cada
+trabajo hace 14 preguntas medidas más una de calentamiento: unos 5 minutos en
+la P40 con `OLLAMA_NUM_PARALLEL=1` (estimado a partir de la media de 17,4 s).
+
+Resultados en `evaluation/load/<run-id>/` (`run.json`, `requests.jsonl`,
+`turns.jsonl`, `summary.json`); la tabla se imprime en el log del trabajo.
+`evaluation/load/` no se versiona; las pruebas de referencia se agregan con
+`git add -f`, como las corridas de evaluación.
+
 ## Pruebas
 
 ```bash

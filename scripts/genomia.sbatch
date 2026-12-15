@@ -7,6 +7,9 @@
 #   sbatch scripts/genomia.sbatch                                   # chequeo
 #   sbatch scripts/genomia.sbatch python -m scripts.check_cluster --pregunta "¿Qué sabes de rs671?"
 #   sbatch scripts/genomia.sbatch python -m evaluation.run_queries --run-id cluster-AAAA-MM-DD
+#   sbatch --export=ALL,OLLAMA_NUM_PARALLEL=2 scripts/genomia.sbatch \
+#       python -m scripts.load_test --run-id carga-p40-par2      # prueba de carga de la API
+#   sbatch --time=08:00:00 scripts/genomia.sbatch python api.py  # API (requiere GENOMIA_API_KEY)
 #
 # Las variables de .env se cargan solo si no vienen ya definidas: lo que se pase
 # con --export tiene prioridad. Ejemplo, probar otro modelo sin editar .env:
@@ -29,6 +32,13 @@
 #                   Al terminar, el trabajo muestra lo que Ollama aplicó de
 #                   verdad (líneas flash_attn y K (tipo) de su log) y el backend
 #                   que usó (CUDA, Vulkan o CPU), con un aviso si no fue CUDA.
+#   OLLAMA_NUM_PARALLEL     preguntas que Ollama genera a la vez (sin definir: 1
+#                   en Ollama 0.34.4). Cada una reserva su propia caché KV.
+#                   La API y scripts.load_test usan el mismo valor como
+#                   GENOMIA_MAX_CONCURRENT si este no está definido.
+#   GENOMIA_API_PORT        puerto de api.py en el nodo (por omisión 30000 +
+#                   UID % 10000, propio del usuario). La API solo escucha en
+#                   127.0.0.1: se llega con un túnel SSH (el trabajo lo muestra).
 #   BASE_PRUEBA_DIR base de PRUEBA creada con scripts/base_prueba.sh: el trabajo
 #                   la inicia en el nodo, la usa en vez de GENOMIA_DATABASE_URL y
 #                   la detiene al terminar. Ejemplo:
@@ -110,7 +120,7 @@ ollama_applied() {
     [[ -f "${OLLAMA_LOG:-}" ]] || return 0
     echo "Configuración aplicada por Ollama (de $OLLAMA_LOG):"
     ollama_backend
-    grep -iE "flash_attn|flash attention|K \((f16|q8_0|q4_0)\)|kv cache type" "$OLLAMA_LOG" \
+    grep -iE "flash_attn|flash attention|K \((f16|q8_0|q4_0)\)|kv cache type|n_seq_max" "$OLLAMA_LOG" \
         | sed 's/^/  /' | sort -u | head -n 10 || true
 }
 
@@ -161,10 +171,20 @@ if [[ -n "${OLLAMA_KV_CACHE_TYPE:-}" && "$OLLAMA_KV_CACHE_TYPE" != f16 \
     echo "Aviso: la caché KV $OLLAMA_KV_CACHE_TYPE requiere flash attention; Ollama \
 puede ignorarla con OLLAMA_FLASH_ATTENTION=$OLLAMA_FLASH_ATTENTION." >&2
 fi
+if [[ -n "${OLLAMA_NUM_PARALLEL:-}" && ! "$OLLAMA_NUM_PARALLEL" =~ ^[1-9][0-9]*$ ]]; then
+    echo "OLLAMA_NUM_PARALLEL=$OLLAMA_NUM_PARALLEL no es válido (entero positivo)." >&2
+    exit 1
+fi
 echo "Ollama: flash attention ${OLLAMA_FLASH_ATTENTION:-sin definir (auto)} · \
-caché KV ${OLLAMA_KV_CACHE_TYPE:-sin definir (f16)}"
+caché KV ${OLLAMA_KV_CACHE_TYPE:-sin definir (f16)} · \
+preguntas en paralelo ${OLLAMA_NUM_PARALLEL:-sin definir (1)}"
 [[ -n "${OLLAMA_FLASH_ATTENTION:-}" ]] && export OLLAMA_FLASH_ATTENTION
 [[ -n "${OLLAMA_KV_CACHE_TYPE:-}" ]] && export OLLAMA_KV_CACHE_TYPE
+[[ -n "${OLLAMA_NUM_PARALLEL:-}" ]] && export OLLAMA_NUM_PARALLEL
+# La API deja pasar tantas preguntas a la vez como genera Ollama.
+if [[ -z "${GENOMIA_MAX_CONCURRENT:-}" && -n "${OLLAMA_NUM_PARALLEL:-}" ]]; then
+    export GENOMIA_MAX_CONCURRENT="$OLLAMA_NUM_PARALLEL"
+fi
 
 "${OLLAMA_BIN:-ollama}" serve > "$OLLAMA_LOG" 2>&1 &
 OLLAMA_PID=$!
@@ -188,5 +208,15 @@ echo "Ollama propio en $OLLAMA_BASE_URL (proceso $OLLAMA_PID)."
 if [[ $# -eq 0 ]]; then
     set -- python -m scripts.check_cluster
 fi
+# API: puerto propio del usuario (en un nodo compartido el 8000 puede ser de
+# otra persona) y cómo conectarse desde fuera con un túnel SSH.
+export GENOMIA_API_PORT="${GENOMIA_API_PORT:-$((30000 + $(id -u) % 10000))}"
+if [[ " $* " == *" api.py "* ]]; then
+    echo "API en 127.0.0.1:$GENOMIA_API_PORT de $(hostname). Desde tu computador (si el clúster"
+    echo "permite SSH al nodo de un trabajo en curso):"
+    echo "  ssh -N -L 8000:127.0.0.1:$GENOMIA_API_PORT -J $USER@<nodo-de-acceso> $USER@$(hostname)"
+    echo "y luego usa http://127.0.0.1:8000 (por ejemplo, python scripts/api_client.py)."
+fi
+
 echo "Ejecutando: $*"
 "$@"
