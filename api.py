@@ -252,7 +252,11 @@ def sse(event, data):
 
 
 class Question(BaseModel):
-    message: str = Field(min_length=1)
+    message: str = Field(
+        min_length=1,
+        description="Pregunta del usuario (texto libre).",
+        examples=["¿Cuál es la frecuencia de rs1042522 en la población chilena?"],
+    )
 
     @field_validator("message")
     @classmethod
@@ -261,6 +265,85 @@ class Question(BaseModel):
         if not value:
             raise ValueError("La pregunta no puede estar vacía.")
         return value
+
+
+# Esquemas de las respuestas: FastAPI los muestra en /docs y /openapi.json,
+# que sirven de contrato para la plataforma GenomIA.
+
+class Citation(BaseModel):
+    id: int = Field(description="Número [n] citado en la respuesta.")
+    source_type: str | None = Field(
+        description="genomia_variant, genomia_frequency, pubmed, sequence_ontology, ...",
+    )
+    citation: str | None = Field(description="Referencia que se muestra al usuario.")
+    url: str | None = Field(description="Enlace verificado por el código (PubMed, SO) o null.")
+
+
+class TurnResponse(BaseModel):
+    session_id: str
+    turn_index: int = Field(description="Número del turno en la conversación (desde 0).")
+    answer: str = Field(
+        description=(
+            "Respuesta oficial. Las referencias (\"Referencias\", \"Fuentes "
+            "consultadas\", \"Artículos encontrados en PubMed\") las agrega el código."
+        ),
+    )
+    citations: list[Citation]
+    notices: list[str] = Field(description="Avisos de privacidad (frecuencias enmascaradas).")
+    tools: list[str] = Field(description="Herramientas ejecutadas en el turno.")
+    model: str
+    prompt_version: str
+    latency_ms: int
+    answer_first_token_ms: int | None = Field(
+        description="Desde la pregunta hasta el primer texto de la respuesta final.",
+    )
+    queue_ms: int | None = Field(description="Tiempo de espera en la cola.")
+
+
+class SessionCreated(BaseModel):
+    session_id: str
+    expires_after_seconds: float = Field(description="Caduca tras este tiempo sin uso.")
+
+
+class Health(BaseModel):
+    status: str = Field(description="ok o degraded.")
+    ollama: bool = Field(description="Ollama responde y tiene el modelo configurado.")
+    database: bool
+    model: str
+    prompt_version: str
+    active: int = Field(description="Preguntas en proceso.")
+    queued: int = Field(description="Preguntas esperando turno.")
+
+
+class ErrorDetail(BaseModel):
+    detail: str
+
+
+def _errors(*codes):
+    descriptions = {
+        401: "Falta la clave de la API o no es válida.",
+        404: "La conversación no existe o caducó: crea una nueva.",
+        409: "La conversación ya está respondiendo otra pregunta.",
+        422: "Pregunta vacía o demasiado larga.",
+        503: "Cola llena, demasiadas conversaciones o fallo de Ollama o de la base.",
+    }
+    return {code: {"model": ErrorDetail, "description": descriptions[code]} for code in codes}
+
+
+SSE_DESCRIPTION = """Respuesta por Server-Sent Events (`text/event-stream`).
+
+Cada evento tiene la forma `event: <tipo>` + `data: <json>`:
+
+- `status`: `{"stage": "queue", "position": 1, "message": "En cola (posición 1)…"}`
+  o `{"stage": "tool", "tool": "...", "message": "Buscando artículos en PubMed…"}`.
+- `delta`: `{"text": "..."}` texto provisional ya filtrado; agregarlo a lo mostrado.
+- `reset`: `{}` borrar el texto provisional mostrado.
+- `done`: igual que la respuesta JSON de `/messages`; su `answer` **reemplaza**
+  al texto provisional.
+- `error`: `{"message": "..."}`.
+
+Las líneas que empiezan con `:` (`: keepalive`) son comentarios: ignorarlas.
+"""
 
 
 # --- Aplicación ------------------------------------------------------------------
@@ -318,8 +401,9 @@ def create_app(settings=None):
         entry.busy = False
         entry.last_used = time.monotonic()
 
-    @app.get("/v1/health")
+    @app.get("/v1/health", response_model=Health, responses={503: {"model": Health}})
     async def health(response: Response):
+        """Estado de Ollama y de la base (sin clave). 503 si falta alguno."""
         def check():
             ollama = database = False
             try:
@@ -349,8 +433,10 @@ def create_app(settings=None):
             "queued": len(gate.waiting),
         }
 
-    @app.post("/v1/sessions", status_code=201, dependencies=[Depends(require_key)])
+    @app.post("/v1/sessions", status_code=201, response_model=SessionCreated,
+              responses=_errors(401, 503), dependencies=[Depends(require_key)])
     async def create_session():
+        """Crea una conversación. Las preguntas siguientes la usan como historial."""
         try:
             entry = store.create()
         except TooManySessions:
@@ -360,13 +446,17 @@ def create_app(settings=None):
             "expires_after_seconds": settings.session_ttl_seconds,
         }
 
-    @app.delete("/v1/sessions/{session_id}", status_code=204, dependencies=[Depends(require_key)])
+    @app.delete("/v1/sessions/{session_id}", status_code=204,
+                responses=_errors(401, 404, 409), dependencies=[Depends(require_key)])
     async def delete_session(session_id: str):
+        """Cierra una conversación y borra su historial."""
         open_entry(session_id)
         del store.entries[session_id]
 
-    @app.post("/v1/sessions/{session_id}/messages", dependencies=[Depends(require_key)])
+    @app.post("/v1/sessions/{session_id}/messages", response_model=TurnResponse,
+              responses=_errors(401, 404, 409, 422, 503), dependencies=[Depends(require_key)])
     async def ask(session_id: str, question: Question):
+        """Pregunta y espera la respuesta completa."""
         entry = open_entry(session_id)
         check_question(question)
         try:
@@ -397,8 +487,17 @@ def create_app(settings=None):
         finally:
             run.cancel.set()
 
-    @app.post("/v1/sessions/{session_id}/messages/stream", dependencies=[Depends(require_key)])
+    @app.post(
+        "/v1/sessions/{session_id}/messages/stream",
+        response_class=StreamingResponse,
+        responses={
+            200: {"content": {"text/event-stream": {}}, "description": SSE_DESCRIPTION},
+            **_errors(401, 404, 409, 422, 503),
+        },
+        dependencies=[Depends(require_key)],
+    )
     async def ask_stream(session_id: str, question: Question, request: Request):
+        """Pregunta y recibe la respuesta por streaming (SSE)."""
         # Estas comprobaciones van antes de empezar a responder, para usar
         # códigos HTTP (404, 409, 422, 503) en lugar de un evento de error.
         entry = open_entry(session_id)
