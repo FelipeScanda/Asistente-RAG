@@ -3,3 +3,5 @@ langchain-ollama
 langextract
 psycopg
 requests
+fastapi
+uvicorn

@@ -94,3 +94,18 @@ SO_GLOSSARY_PATH = os.getenv(
     "GENOMIA_SO_GLOSSARY_PATH",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "seeds", "so_variant_terms.json"),
 )
+
+# API (api.py). La clave es obligatoria: sin GENOMIA_API_KEY la API no inicia.
+API_KEY = os.getenv("GENOMIA_API_KEY", "")
+# Por omisión solo escucha en la propia máquina.
+API_HOST = os.getenv("GENOMIA_API_HOST", "127.0.0.1")
+API_PORT = _get_int("GENOMIA_API_PORT", 8000)
+# Preguntas que se procesan a la vez. Debe coincidir con OLLAMA_NUM_PARALLEL
+# del servidor de Ollama (1 por omisión en Ollama 0.34.4, medido 2026-12-15).
+API_MAX_CONCURRENT = _get_int("GENOMIA_MAX_CONCURRENT", 1)
+# Preguntas que pueden esperar turno; si la cola está llena se responde 503.
+API_MAX_QUEUE = _get_int("GENOMIA_MAX_QUEUE", 8)
+# Conversaciones en memoria: caducan tras este tiempo sin uso.
+API_SESSION_TTL_MINUTES = _get_float("GENOMIA_SESSION_TTL_MINUTES", 30)
+API_MAX_SESSIONS = _get_int("GENOMIA_MAX_SESSIONS", 100)
+API_MAX_QUESTION_CHARS = _get_int("GENOMIA_MAX_QUESTION_CHARS", 2000)

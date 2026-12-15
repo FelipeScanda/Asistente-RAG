@@ -736,7 +736,7 @@ def stream_llm_call(llm, messages, round_number):
     return message_chunk_to_message(aggregated), time.perf_counter() - started, first_token
 
 
-def stream_answer(query, session):
+def stream_answer(query, session, extra=None):
     """Procesa una pregunta emitiendo eventos; el último es ``done``.
 
     Eventos (diccionarios con ``type``):
@@ -763,6 +763,9 @@ def stream_answer(query, session):
     previo al turno, se registra el error y la excepción se propaga. Si quien
     consume el generador lo cierra antes de ``done`` (cancelación), se
     restaura igual y el turno queda registrado con ``status`` "cancelled".
+
+    ``extra`` agrega campos al registro del turno (la API registra ``channel``
+    y el tiempo de espera en la cola, ``queue_ms``).
     """
 
     started = time.perf_counter()
@@ -783,6 +786,7 @@ def stream_answer(query, session):
         "llm_calls": [],
         "evidence": [],
         "notices": [],
+        **(extra or {}),
     }
     executed = 0
     seen_calls = set()

@@ -404,6 +404,83 @@ ollama serve                # en otra terminal, si no está activo
 python rag.py
 ```
 
+## API (`api.py`)
+
+API HTTP para la plataforma GenomIA (FastAPI + uvicorn). Usa el mismo flujo
+que la terminal (`stream_answer`) y el filtro de streaming.
+
+```bash
+export GENOMIA_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+python api.py               # escucha en 127.0.0.1:8000; documentación en /docs
+```
+
+Todas las rutas, salvo `/v1/health`, exigen `Authorization: Bearer <clave>`.
+Sin `GENOMIA_API_KEY` la API no inicia.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| `GET` | `/v1/health` | Estado de Ollama (y del modelo) y de la base; 503 si falta alguno |
+| `POST` | `/v1/sessions` | Crea una conversación → `session_id` |
+| `DELETE` | `/v1/sessions/{id}` | Cierra la conversación |
+| `POST` | `/v1/sessions/{id}/messages` | `{"message": "..."}` → respuesta completa en JSON |
+| `POST` | `/v1/sessions/{id}/messages/stream` | `{"message": "..."}` → respuesta por SSE |
+
+Ejemplo con `curl`:
+
+```bash
+SID=$(curl -s -X POST localhost:8000/v1/sessions -H "Authorization: Bearer $GENOMIA_API_KEY" | python -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')
+curl -N -X POST localhost:8000/v1/sessions/$SID/messages/stream \
+  -H "Authorization: Bearer $GENOMIA_API_KEY" -H "Content-Type: application/json" \
+  -d '{"message": "¿Cuál es la frecuencia de rs1042522 en la población Cohorte chilena sintética - Total?"}'
+```
+
+Eventos SSE (`event: <tipo>` y `data: <json>`):
+
+| Evento | Datos | Qué hace el cliente |
+|---|---|---|
+| `status` | `stage` (`queue` o `tool`), `message`, `position` o `tool` | Mostrar el aviso ("En cola (posición 1)…", "Buscando artículos en PubMed…") |
+| `delta` | `text` | Agregar el texto provisional |
+| `reset` | — | Borrar el texto provisional |
+| `done` | igual que la respuesta JSON | Reemplazar el texto provisional por `answer` |
+| `error` | `message` | Mostrar el error |
+
+Cada ~15 s sin eventos se envía un comentario `: keepalive` para que los
+proxies no corten la conexión.
+
+La respuesta JSON y el evento `done` traen: `answer` (oficial, con
+referencias), `citations` (`id`, `source_type`, `citation`, `url`), `notices`
+(avisos de privacidad), `tools`, `model`, `prompt_version`, `latency_ms`,
+`answer_first_token_ms`, `queue_ms`, `session_id` y `turn_index`.
+
+Códigos de error: 401 clave inválida, 404 conversación inexistente o
+caducada, 409 la conversación ya está respondiendo otra pregunta, 422
+pregunta vacía o demasiado larga, 503 cola llena, demasiadas conversaciones o
+fallo de Ollama o de la base.
+
+Funcionamiento:
+
+- **Cola** (`Gate`): hasta `GENOMIA_MAX_CONCURRENT` preguntas usan el LLM a
+  la vez (1 por omisión, igual que `OLLAMA_NUM_PARALLEL` en Ollama 0.34.4) y
+  hasta `GENOMIA_MAX_QUEUE` esperan en orden de llegada. El tiempo de espera
+  queda en el registro del turno (`queue_ms`).
+- **Conversaciones** en memoria: caducan tras `GENOMIA_SESSION_TTL_MINUTES`
+  sin uso (como máximo `GENOMIA_MAX_SESSIONS`). Por eso la API corre en un
+  solo proceso; reiniciarla borra las conversaciones.
+- **Un hilo por pregunta** (`TurnRun`): el flujo es bloqueante (psycopg,
+  requests, Ollama). Si el cliente se desconecta, el hilo cierra
+  `stream_answer`, que corta la llamada a Ollama y deshace el turno
+  (`status` `cancelled` en el registro).
+- Los turnos de la API quedan en `logs/turns.jsonl` con `channel` `api`.
+
+Probado (2026-12-15, Mac, qwen3:8b con caché KV `q8_0`):
+
+| Caso | Resultado |
+|---|---|
+| C-001, un usuario | Aviso de herramienta a los 3,1 s, primer texto a los 5,9 s, respuesta completa a los 17,9 s |
+| A-001 y C-001 a la vez | El segundo recibió "En cola (posición 1)", esperó 32,1 s y luego respondió normal |
+| Segunda pregunta en la misma conversación mientras responde | HTTP 409 |
+| Desconexión tras 5 trozos (E-001) | Turno `cancelled`; la llamada a Ollama terminó en el momento de la desconexión; la cola quedó libre |
+
 ## Pruebas
 
 ```bash
