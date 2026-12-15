@@ -644,12 +644,17 @@ class StreamAnswerTests(unittest.TestCase):
         with self.assertLogs("genomia.rag", level="WARNING"):
             events = list(rag.stream_answer("¿Qué hace LPL?", self.session))
 
-        types = [event["type"] for event in events]
-        self.assertEqual(types[:3], ["llm_end", "tool_start", "tool_end"])
-        self.assertEqual(types[-2:], ["llm_end", "done"])
-        self.assertTrue(events[0]["tool_calls"])
-        self.assertFalse(events[-2]["tool_calls"])
-        self.assertEqual(events[2]["evidence_ids"], [1])
+        types = [event["type"] for event in events if event["type"] != "llm_delta"]
+        self.assertEqual(types, [
+            "llm_start", "llm_end", "tool_start", "tool_end", "llm_start", "llm_end", "done",
+        ])
+        starts = [e for e in events if e["type"] == "llm_start"]
+        ends = [e for e in events if e["type"] == "llm_end"]
+        self.assertEqual([e["tool_calls"] for e in ends], [True, False])
+        self.assertEqual(next(e for e in events if e["type"] == "tool_end")["evidence_ids"], [1])
+        # Antes de las herramientas vale cualquier evidencia de la sesión (no
+        # hay ninguna); después, solo las de este turno.
+        self.assertEqual([e["citable_ids"] for e in starts], [[], [1]])
 
         # Los trozos crudos de la última ronda forman exactamente raw_answer.
         record = events[-1]["record"]

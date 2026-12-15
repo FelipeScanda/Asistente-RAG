@@ -592,6 +592,51 @@ def strip_urls(text):
     return text, count
 
 
+def citable_ids(registry, allowed_ids=None):
+    """Números que una respuesta puede citar: existen en el registro y, si se
+    entrega ``allowed_ids``, están en ese conjunto."""
+
+    ids = set(range(1, len(registry.items) + 1))
+    return ids if allowed_ids is None else ids & set(allowed_ids)
+
+
+def clean_answer_text(text, valid_ids):
+    """Limpia el cuerpo de una respuesta, sin agregar referencias.
+
+    - Corta cualquier sección de referencias escrita por el modelo.
+    - Quita las citas ``[n]`` cuyo número no está en ``valid_ids``.
+    - Quita espacios antes de la puntuación (los deja una cita eliminada).
+
+    La usan ``finalize_answer`` (respuesta oficial) y el filtro de streaming
+    (``stream_filter.py``), para que el texto provisional siga las mismas
+    reglas que el definitivo.
+
+    Devuelve (texto, ids_citados, ids_inválidos).
+    """
+
+    heading = REFERENCES_HEADING.search(text)
+    if heading:
+        text = text[:heading.start()].rstrip()
+
+    cited = []
+    invalid = []
+
+    def replace(match):
+        valid = []
+        for number in (int(part) for part in match.group(1).split(",")):
+            if number not in valid_ids:
+                invalid.append(number)
+            elif number not in valid:
+                valid.append(number)
+                if number not in cited:
+                    cited.append(number)
+        return f"[{', '.join(map(str, valid))}]" if valid else ""
+
+    text = CITATION_PATTERN.sub(replace, text)
+    text = re.sub(r"[ \t]+([.,;:])", r"\1", text).strip()
+    return text, cited, invalid
+
+
 def finalize_answer(text, registry, allowed_ids=None, consulted_ids=None, bibliography_ids=None):
     """Valida las citas [n] y agrega las referencias desde el registro.
 
@@ -610,28 +655,7 @@ def finalize_answer(text, registry, allowed_ids=None, consulted_ids=None, biblio
     Devuelve (respuesta_final, ids_citados, ids_inválidos).
     """
 
-    heading = REFERENCES_HEADING.search(text)
-    if heading:
-        text = text[:heading.start()].rstrip()
-
-    cited = []
-    invalid = []
-
-    def replace(match):
-        valid = []
-        for number in (int(part) for part in match.group(1).split(",")):
-            if registry.get(number) is None or (
-                allowed_ids is not None and number not in allowed_ids
-            ):
-                invalid.append(number)
-            elif number not in valid:
-                valid.append(number)
-                if number not in cited:
-                    cited.append(number)
-        return f"[{', '.join(map(str, valid))}]" if valid else ""
-
-    text = CITATION_PATTERN.sub(replace, text)
-    text = re.sub(r"[ \t]+([.,;:])", r"\1", text).strip()
+    text, cited, invalid = clean_answer_text(text, citable_ids(registry, allowed_ids))
 
     bibliography = [
         number for number in sorted(bibliography_ids or [])

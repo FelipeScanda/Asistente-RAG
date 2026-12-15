@@ -35,6 +35,7 @@ from config import (
 from evidence import (
     EvidenceRegistry,
     asks_for_bibliography,
+    citable_ids,
     strip_urls,
     comparison_evidence,
     finalize_answer,
@@ -740,6 +741,9 @@ def stream_answer(query, session):
 
     Eventos (diccionarios con ``type``):
 
+    - ``llm_start``: empieza una llamada al LLM (``round``, ``citable_ids``:
+      números que la respuesta podría citar válidamente en esa ronda; el
+      filtro de streaming los usa para no mostrar citas inválidas).
     - ``llm_delta``: trozo de texto **crudo** del LLM (``round``, ``text``). No
       está filtrado (puede traer citas inválidas o URL): no se muestra tal cual
       al usuario.
@@ -800,6 +804,15 @@ def stream_answer(query, session):
         for round_number in range(MAX_TOOL_ROUNDS + 1):
             tools_allowed = round_number < MAX_TOOL_ROUNDS and executed < MAX_TOOL_CALLS
             llm = LLM_WITH_TOOLS if tools_allowed else LLM
+
+            # Mismas reglas que finalize_answer: si el turno ya consultó
+            # herramientas, solo valen las evidencias de este turno.
+            turn_ids = {item["id"] for item in record["evidence"]} if executed else None
+            yield {
+                "type": "llm_start",
+                "round": round_number,
+                "citable_ids": sorted(citable_ids(session.evidence, turn_ids)),
+            }
 
             llm_started = time.perf_counter()
             assistant_message, seconds, first_token = yield from stream_llm_call(

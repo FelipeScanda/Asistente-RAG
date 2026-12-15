@@ -72,6 +72,7 @@ mismo código.
 
 | Evento | Campos | Significado |
 |---|---|---|
+| `llm_start` | `round`, `citable_ids` | Empieza una llamada al LLM; `citable_ids` son los números que esa respuesta puede citar (mismas reglas que `finalize_answer`) |
 | `llm_delta` | `round`, `text` | Trozo de texto **crudo** del LLM. Sin filtrar: no mostrarlo tal cual al usuario |
 | `llm_end` | `round`, `tool_calls` | Terminó una llamada al LLM; si `tool_calls` es verdadero, el texto de esa ronda no es la respuesta |
 | `tool_start` | `round`, `name` | Empieza una herramienta |
@@ -83,6 +84,42 @@ trozos, así que la petición a Ollama no cambia. Si quien consume el generador
 lo cierra antes de `done` (un cliente que se desconecta), se cierra la
 conexión con Ollama, se deshacen el historial y las evidencias del turno, y el
 turno queda en el log con `status` `cancelled`.
+
+### Filtro de streaming (`stream_filter.py`)
+
+El texto de `llm_delta` no pasó por `finalize_answer`: puede traer citas
+inválidas, URL inventadas o una sección de referencias escrita por el modelo.
+`stream_filter.public_events(stream_answer(...), leak_check)` lo convierte en
+eventos que sí se pueden mostrar:
+
+| Evento | Campos | Significado |
+|---|---|---|
+| `status` | `tool`, `message` | Herramienta en curso ("Buscando artículos en PubMed…") |
+| `delta` | `text` | Texto provisional ya filtrado |
+| `reset` | — | Borrar el texto provisional (el modelo escribió antes de pedir herramientas, o empezó a revelar el prompt) |
+| `done` | `record` | Registro del turno; `record["answer"]` **reemplaza** al texto provisional |
+
+Cómo filtra (`SafeTextFilter`): con cada trozo toma el prefijo estable del
+texto crudo y lo limpia con las mismas funciones que la respuesta oficial
+(`strip_urls` y `evidence.clean_answer_text`, que también usa
+`finalize_answer`). Retiene la última palabra (puede estar incompleta: `htt`,
+`[1`), todo lo que siga a un `[` sin cerrar o a un enlace `[texto](url` sin
+terminar, y la línea que podría ser un encabezado de referencias (`### Ref`).
+Así el texto provisional siempre es el comienzo de la respuesta oficial.
+`leak_check` recibe el texto crudo; la API usará
+`rag.reveals_system_prompt(texto, threshold=1)`, más estricto que la respuesta
+final (2 líneas), para detener el texto apenas aparece una línea completa del
+prompt. Como la línea se detecta al completarse su última palabra, que todavía
+está retenida, esa línea nunca llega a mostrarse entera.
+
+Medido (2026-12-15):
+
+- Las 91 respuestas crudas revisables de `v3-2026-12-02`, cortadas en trozos
+  de 1, 3, 4 y 9 caracteres, dieron siempre un texto provisional que es el
+  comienzo exacto de la respuesta oficial guardada. Antes de `done` ya se
+  había mostrado entre el 94 % y el 99 % del cuerpo (falta la última palabra).
+- El filtro tarda ~0,13 ms por trozo en la respuesta más larga (2.166
+  caracteres); el modelo escribe un token cada 25–50 ms.
 
 ## Configuración
 
