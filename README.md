@@ -57,7 +57,32 @@ desconectada por ahora; se retomará más adelante.
    herramientas, evidencias, respuesta, citas, tiempos) para la evaluación
    con ASTRID. `turn_log.read_turns()` lo lee. Cada llamada al LLM queda en
    `llm_calls` con sus tokens de entrada y salida y los tiempos que informa
-   Ollama (`load_ms` alto indica que el modelo se recargó).
+   Ollama (`load_ms` alto indica que el modelo se recargó). `first_token_ms`
+   es lo que tardó el primer trozo de texto de esa llamada, y
+   `answer_first_token_ms` (del turno) lo que tardó desde la pregunta el
+   primer trozo de la respuesta final: la espera que el streaming reduce.
+
+### Eventos (`stream_answer`)
+
+`rag.stream_answer(pregunta, sesion)` hace el mismo trabajo que
+`answer_question`, pero como un generador de eventos, base del streaming de la
+futura API. `answer_question` (terminal, evaluación, `check_cluster.py`)
+solo recorre esos eventos y devuelve el registro final, así que todos usan el
+mismo código.
+
+| Evento | Campos | Significado |
+|---|---|---|
+| `llm_delta` | `round`, `text` | Trozo de texto **crudo** del LLM. Sin filtrar: no mostrarlo tal cual al usuario |
+| `llm_end` | `round`, `tool_calls` | Terminó una llamada al LLM; si `tool_calls` es verdadero, el texto de esa ronda no es la respuesta |
+| `tool_start` | `round`, `name` | Empieza una herramienta |
+| `tool_end` | `round`, `name`, `status`, `evidence_ids` | Terminó una herramienta (`ok`, `error`, `duplicate`, `skipped`) |
+| `done` | `record` | Registro del turno con la respuesta validada por `finalize_answer` (la versión oficial) |
+
+`ChatOllama.invoke` ya pedía a Ollama la respuesta en streaming y juntaba los
+trozos, así que la petición a Ollama no cambia. Si quien consume el generador
+lo cierra antes de `done` (un cliente que se desconecta), se cierra la
+conexión con Ollama, se deshacen el historial y las evidencias del turno, y el
+turno queda en el log con `status` `cancelled`.
 
 ## Configuración
 

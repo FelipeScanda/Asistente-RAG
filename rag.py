@@ -4,11 +4,17 @@ import logging
 import re
 import time
 import uuid
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import psycopg
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+    message_chunk_to_message,
+)
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 
@@ -663,12 +669,14 @@ def render_tool_result(tool_name, payload, delivered, omitted, glossary=()):
     return "\n".join(lines)
 
 
-def llm_call_metrics(message, round_number, seconds):
+def llm_call_metrics(message, round_number, seconds, first_token_seconds=None):
     """Tokens y tiempos de una llamada al LLM (para analizar la latencia).
 
     Ollama informa las duraciones en nanosegundos en ``response_metadata``;
     ``load_ms`` alto indica que el modelo se recargó (por ejemplo, por un
-    num_ctx distinto entre llamadas).
+    num_ctx distinto entre llamadas). ``first_token_ms`` es lo que tardó en
+    llegar el primer trozo de texto (``None`` si la llamada no escribió texto,
+    por ejemplo cuando solo pidió herramientas).
     """
 
     meta = getattr(message, "response_metadata", None) or {}
@@ -680,6 +688,9 @@ def llm_call_metrics(message, round_number, seconds):
     return {
         "round": round_number,
         "wall_ms": round(seconds * 1000),
+        "first_token_ms": (
+            round(first_token_seconds * 1000) if first_token_seconds is not None else None
+        ),
         "load_ms": ms("load_duration"),
         "prompt_tokens": meta.get("prompt_eval_count"),
         "prompt_ms": ms("prompt_eval_duration"),
@@ -692,8 +703,52 @@ def call_signature(tool_call):
     return tool_call["name"], json.dumps(tool_call["args"], sort_keys=True, default=str)
 
 
-def answer_question(query, session):
-    """Procesa una pregunta y devuelve el registro completo del turno.
+def stream_llm_call(llm, messages, round_number):
+    """Llama al LLM en streaming: emite cada trozo de texto y devuelve el mensaje.
+
+    Es un subgenerador: quien lo usa con ``yield from`` reenvía los eventos
+    ``llm_delta`` y recibe, al final, ``(mensaje, segundos, primer_token)``.
+
+    ``ChatOllama.invoke`` ya pide a Ollama la respuesta en streaming y suma los
+    trozos (``_chat_stream_with_aggregation``); aquí se hace la misma suma, así
+    que la petición a Ollama y el mensaje resultante son los mismos que antes.
+    ``closing`` cierra la conexión con Ollama si el consumidor abandona el
+    generador (por ejemplo, un cliente que se desconecta), para liberar la GPU.
+    """
+
+    started = time.perf_counter()
+    first_token = None
+    aggregated = None
+
+    with closing(llm.stream(messages)) as chunks:
+        for chunk in chunks:
+            aggregated = chunk if aggregated is None else aggregated + chunk
+            text = chunk.content if isinstance(chunk.content, str) else ""
+            if text:
+                if first_token is None:
+                    first_token = time.perf_counter() - started
+                yield {"type": "llm_delta", "round": round_number, "text": text}
+
+    if aggregated is None:
+        raise ValueError("El LLM no devolvió ningún contenido.")
+
+    return message_chunk_to_message(aggregated), time.perf_counter() - started, first_token
+
+
+def stream_answer(query, session):
+    """Procesa una pregunta emitiendo eventos; el último es ``done``.
+
+    Eventos (diccionarios con ``type``):
+
+    - ``llm_delta``: trozo de texto **crudo** del LLM (``round``, ``text``). No
+      está filtrado (puede traer citas inválidas o URL): no se muestra tal cual
+      al usuario.
+    - ``llm_end``: terminó una llamada al LLM (``round``, ``tool_calls``). Si
+      ``tool_calls`` es verdadero, el texto de esa ronda no es la respuesta.
+    - ``tool_start`` / ``tool_end``: ejecución de una herramienta (``round``,
+      ``name``; ``tool_end`` agrega ``status`` y ``evidence_ids``).
+    - ``done``: registro completo del turno (``record``) con la respuesta ya
+      validada por ``finalize_answer``. Es la única versión oficial.
 
     El LLM puede pedir herramientas en hasta ``MAX_TOOL_ROUNDS`` rondas, con
     un máximo de ``MAX_TOOL_CALLS`` ejecuciones. Las llamadas repetidas o que
@@ -701,7 +756,9 @@ def answer_question(query, session):
     historial siga siendo válido.
 
     Si el LLM falla, el historial y las evidencias se restauran al estado
-    previo al turno, se registra el error y la excepción se propaga.
+    previo al turno, se registra el error y la excepción se propaga. Si quien
+    consume el generador lo cierra antes de ``done`` (cancelación), se
+    restaura igual y el turno queda registrado con ``status`` "cancelled".
     """
 
     started = time.perf_counter()
@@ -726,6 +783,17 @@ def answer_question(query, session):
     executed = 0
     seen_calls = set()
 
+    def restore(status, error=None):
+        del session.messages[history_length:]
+        session.evidence.rollback(evidence_checkpoint)
+        record.update({
+            "status": status,
+            "latency_ms": round((time.perf_counter() - started) * 1000),
+        })
+        if error is not None:
+            record["error"] = error
+        append_turn(record, TURN_LOG_PATH)
+
     try:
         session.messages.append(HumanMessage(content=query))
 
@@ -734,13 +802,26 @@ def answer_question(query, session):
             llm = LLM_WITH_TOOLS if tools_allowed else LLM
 
             llm_started = time.perf_counter()
-            assistant_message = llm.invoke(session.messages)
+            assistant_message, seconds, first_token = yield from stream_llm_call(
+                llm, session.messages, round_number,
+            )
             record["llm_calls"].append(llm_call_metrics(
-                assistant_message, round_number, time.perf_counter() - llm_started,
+                assistant_message, round_number, seconds, first_token,
             ))
             session.messages.append(assistant_message)
+            yield {
+                "type": "llm_end",
+                "round": round_number,
+                "tool_calls": bool(assistant_message.tool_calls),
+            }
 
             if not assistant_message.tool_calls:
+                # Tiempo que el usuario espera hasta ver el primer texto de la
+                # respuesta (lo que el streaming de la API busca reducir).
+                record["answer_first_token_ms"] = (
+                    round((llm_started + first_token - started) * 1000)
+                    if first_token is not None else None
+                )
                 break
 
             for tool_call in assistant_message.tool_calls:
@@ -762,6 +843,11 @@ def answer_question(query, session):
                 else:
                     seen_calls.add(signature)
                     executed += 1
+                    yield {
+                        "type": "tool_start",
+                        "round": round_number,
+                        "name": tool_call["name"],
+                    }
                     tool_started = time.perf_counter()
                     payload = run_tool(tool_call)
                     call_record["duration_ms"] = round((time.perf_counter() - tool_started) * 1000)
@@ -794,6 +880,13 @@ def answer_question(query, session):
                     tool_call_id=tool_call["id"],
                     name=tool_call["name"],
                 ))
+                yield {
+                    "type": "tool_end",
+                    "round": round_number,
+                    "name": tool_call["name"],
+                    "status": call_record["status"],
+                    "evidence_ids": call_record["evidence_ids"],
+                }
 
         # Si en este turno se consultaron herramientas, solo valen las citas a
         # evidencias entregadas en este turno; así el modelo no puede respaldar
@@ -833,17 +926,35 @@ def answer_question(query, session):
         })
         session.turn_index += 1
         append_turn(record, TURN_LOG_PATH)
-        return record
-    except Exception as error:
-        del session.messages[history_length:]
-        session.evidence.rollback(evidence_checkpoint)
-        record.update({
-            "status": "error",
-            "error": type(error).__name__,
-            "latency_ms": round((time.perf_counter() - started) * 1000),
-        })
-        append_turn(record, TURN_LOG_PATH)
+    except GeneratorExit:
+        # El consumidor cerró el generador antes de terminar (por ejemplo, el
+        # cliente de la API se desconectó). GeneratorExit no es una Exception,
+        # por eso necesita su propio bloque.
+        restore("cancelled")
         raise
+    except Exception as error:
+        restore("error", type(error).__name__)
+        raise
+
+    # Fuera del try: el turno ya quedó guardado, así que cerrar el generador
+    # después de recibir "done" no debe deshacerlo.
+    yield {"type": "done", "record": record}
+
+
+def answer_question(query, session):
+    """Procesa una pregunta y devuelve el registro completo del turno.
+
+    Versión sin streaming: recorre todos los eventos de ``stream_answer`` y
+    devuelve el registro del evento ``done``. La usan la terminal, la
+    evaluación y ``check_cluster.py``, así que todos siguen el mismo camino
+    de código que la API.
+    """
+
+    record = None
+    for event in stream_answer(query, session):
+        if event["type"] == "done":
+            record = event["record"]
+    return record
 
 
 def print_turn(record):

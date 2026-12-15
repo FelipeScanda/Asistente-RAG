@@ -16,7 +16,7 @@ from unittest import mock
 
 import psycopg
 import requests
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 import rag
 from config import DATABASE_URL, OLLAMA_BASE_URL
@@ -77,16 +77,45 @@ TEST_DATABASE = test_database()
 
 
 class FakeLLM:
-    """Sustituto del LLM que devuelve respuestas predefinidas en orden."""
+    """Sustituto del LLM que devuelve respuestas predefinidas en orden.
 
-    def __init__(self, *responses):
+    ``stream`` entrega cada respuesta en trozos de ``chunk_size`` caracteres
+    (como Ollama, que a veces corta "[12]" en "[1" y "2]"); las llamadas a
+    herramientas y los metadatos van en el último trozo. ``cancelled`` cuenta
+    los streams cerrados antes de terminar (conexión liberada).
+    """
+
+    def __init__(self, *responses, chunk_size=7):
         self.responses = list(responses)
+        self.chunk_size = chunk_size
+        self.cancelled = 0
 
     def invoke(self, messages):
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
         return response
+
+    def stream(self, messages):
+        return self._chunks(self.responses.pop(0))
+
+    def _chunks(self, response):
+        if isinstance(response, Exception):
+            raise response
+        content = response.content
+        size = self.chunk_size
+        pieces = [content[i:i + size] for i in range(0, len(content), size)] or [""]
+        try:
+            for index, piece in enumerate(pieces):
+                last = index == len(pieces) - 1
+                yield AIMessageChunk(
+                    content=piece,
+                    tool_calls=response.tool_calls if last else [],
+                    response_metadata=response.response_metadata if last else {},
+                )
+        except GeneratorExit:
+            self.cancelled += 1
+            raise
 
 
 def tool_call(name, args, call_id="call_1"):
@@ -579,6 +608,117 @@ class AnswerQuestionTests(unittest.TestCase):
         self.assertEqual(record["tool_calls"][0]["evidence_ids"], [1])
         self.assertEqual(record["cited_ids"], [1])
 
+
+class StreamAnswerTests(unittest.TestCase):
+    """Eventos de ``stream_answer`` (base del streaming de la API)."""
+
+    FIRST = AIMessage(content="", tool_calls=[
+        tool_call("buscar_en_internet", {"consulta": "LPL"}),
+    ])
+    FINAL = AIMessage(
+        content="LPL hidroliza triglicéridos [1] y algo más [5].",
+        response_metadata={"eval_count": 12, "eval_duration": 600_000_000},
+    )
+
+    def setUp(self):
+        self.session = rag.Session()
+        self.log_dir = tempfile.TemporaryDirectory()
+        self.log_path = os.path.join(self.log_dir.name, "turns.jsonl")
+        self.addCleanup(self.log_dir.cleanup)
+        for patcher in (
+            mock.patch.object(rag, "TURN_LOG_PATH", self.log_path),
+            mock.patch("rag.search_pubmed", return_value=PUBMED_RESULT),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def patch_llm(self, *responses):
+        fake = FakeLLM(*responses)
+        patcher = mock.patch.object(rag, "LLM_WITH_TOOLS", fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return fake
+
+    def test_event_sequence_and_final_record(self):
+        self.patch_llm(self.FIRST, self.FINAL)
+        with self.assertLogs("genomia.rag", level="WARNING"):
+            events = list(rag.stream_answer("¿Qué hace LPL?", self.session))
+
+        types = [event["type"] for event in events]
+        self.assertEqual(types[:3], ["llm_end", "tool_start", "tool_end"])
+        self.assertEqual(types[-2:], ["llm_end", "done"])
+        self.assertTrue(events[0]["tool_calls"])
+        self.assertFalse(events[-2]["tool_calls"])
+        self.assertEqual(events[2]["evidence_ids"], [1])
+
+        # Los trozos crudos de la última ronda forman exactamente raw_answer.
+        record = events[-1]["record"]
+        deltas = [e["text"] for e in events if e["type"] == "llm_delta" and e["round"] == 1]
+        self.assertGreater(len(deltas), 1)
+        self.assertEqual("".join(deltas), record["raw_answer"])
+        self.assertEqual(record["raw_answer"], self.FINAL.content)
+
+        # La respuesta oficial sigue pasando por finalize_answer.
+        self.assertEqual(record["invalid_citations"], [5])
+        self.assertNotIn("[5]", record["answer"])
+
+        # Métricas de streaming: primer token por llamada y del turno.
+        self.assertIsNone(record["llm_calls"][0]["first_token_ms"])
+        self.assertIsNotNone(record["llm_calls"][1]["first_token_ms"])
+        self.assertIsNotNone(record["answer_first_token_ms"])
+        self.assertEqual(record["llm_calls"][1]["output_tokens"], 12)
+
+    def test_answer_question_matches_stream_answer(self):
+        self.patch_llm(self.FIRST, self.FINAL)
+        with self.assertLogs("genomia.rag", level="WARNING"):
+            streamed = list(rag.stream_answer("¿Qué hace LPL?", self.session))[-1]["record"]
+
+        other = rag.Session()
+        self.patch_llm(self.FIRST, self.FINAL)
+        with self.assertLogs("genomia.rag", level="WARNING"):
+            record = rag.answer_question("¿Qué hace LPL?", other)
+
+        for key in ("answer", "raw_answer", "cited_ids", "invalid_citations", "evidence"):
+            self.assertEqual(record[key], streamed[key], key)
+        self.assertEqual(
+            [m.content for m in other.messages], [m.content for m in self.session.messages],
+        )
+
+    def test_cancel_during_answer_restores_session(self):
+        fake = self.patch_llm(self.FIRST, self.FINAL)
+        events = rag.stream_answer("¿Qué hace LPL?", self.session)
+        for event in events:
+            if event["type"] == "llm_delta":
+                break
+        events.close()  # El cliente se desconecta a mitad de la respuesta.
+
+        self.assertEqual(fake.cancelled, 1)
+        self.assertEqual(len(self.session.messages), 1)
+        self.assertIsNone(self.session.evidence.get(1))
+        self.assertEqual(self.session.turn_index, 0)
+        self.assertEqual(read_turns(self.log_path)[0]["status"], "cancelled")
+
+    def test_close_after_done_keeps_turn(self):
+        self.patch_llm(self.FIRST, self.FINAL)
+        events = rag.stream_answer("¿Qué hace LPL?", self.session)
+        with self.assertLogs("genomia.rag", level="WARNING"):
+            for event in events:
+                if event["type"] == "done":
+                    break
+        events.close()
+
+        self.assertEqual(self.session.turn_index, 1)
+        self.assertEqual(len(self.session.messages), 5)  # sistema, pregunta, herramienta (2), respuesta
+        self.assertEqual([t["status"] for t in read_turns(self.log_path)], ["ok"])
+
+    def test_stream_failure_restores_session(self):
+        self.patch_llm(self.FIRST, TimeoutError("lento"))
+        with self.assertRaises(TimeoutError):
+            list(rag.stream_answer("¿Qué hace LPL?", self.session))
+
+        self.assertEqual(len(self.session.messages), 1)
+        logged = read_turns(self.log_path)[0]
+        self.assertEqual((logged["status"], logged["error"]), ("error", "TimeoutError"))
 
 class CitationScopeTests(unittest.TestCase):
 
