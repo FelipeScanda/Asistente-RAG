@@ -53,6 +53,7 @@ from population_frequency import (
     compare_frequencies,
     list_populations,
     population_catalog,
+    published_variant_exists,
     search_population_frequencies,
 )
 from search_variant import (
@@ -334,6 +335,24 @@ def buscar_estructuradamente(
     )
 
 
+def missing_variant_note(filters):
+    """Nota para una búsqueda de frecuencias sin filas cuya variante no existe.
+
+    Devuelve ``None`` si alguna variante publicada cumple los filtros (entonces
+    lo que falta son frecuencias, no la variante).
+    """
+
+    if not filters or published_variant_exists(filters):
+        return None
+    shown = ", ".join(f"{key}={value}" for key, value in filters.items())
+    return (
+        f"No se encontró ninguna variante en GenomIA con estos filtros ({shown}): "
+        "la base no la contiene o el identificador no está escrito como en la base. "
+        "No es lo mismo que una variante sin frecuencias. Usa su rsID (por ejemplo "
+        "rs671) o su HGVS."
+    )
+
+
 @tool(parse_docstring=True)
 def consultar_frecuencia_poblacional(
     consulta: str | None = None,
@@ -364,9 +383,13 @@ def consultar_frecuencia_poblacional(
     notice = build_privacy_notice(rows)
     notes = []
 
+    # Si la variante no existe, lo decimos en vez de "no hay frecuencias".
     # Si la población pedida no tiene datos, informamos cuáles sí los tienen
     # para que el modelo no invente otra población ni concluya mal.
-    if poblacion and filters and not rows:
+    missing = missing_variant_note(filters) if filters and not rows else None
+    if missing:
+        notes.append(missing)
+    elif poblacion and filters and not rows:
         codes = available_populations(filters)
         notes.append(
             f"La población {poblacion} no tiene frecuencias para esta variante. "
@@ -418,7 +441,10 @@ def comparar_frecuencias(
             "lista de la herramienta."
         )
     elif not rows:
-        notes.append("No hay alelos con frecuencia en ambas poblaciones para estos filtros.")
+        notes.append(
+            missing_variant_note(filters)
+            or "No hay alelos con frecuencia en ambas poblaciones para estos filtros."
+        )
 
     notice = build_privacy_notice(rows)
     return tool_payload(

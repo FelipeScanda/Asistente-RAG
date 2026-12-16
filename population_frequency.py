@@ -107,6 +107,32 @@ def available_populations(filters):
             return [row["code"] for row in cur.fetchall()]
 
 
+def published_variant_exists(filters):
+    """Indica si alguna variante publicada cumple los filtros.
+
+    Distingue "la variante no existe en GenomIA" de "la variante existe pero
+    no tiene frecuencias": sin esta distinción, un identificador no
+    reconocido se informaba como "ninguna población tiene datos".
+    """
+
+    conditions, parameters = build_variant_conditions(filters, "v.variant_id")
+    if not conditions:
+        return False
+    conditions.append(published_variant_condition("v.variant_id"))
+
+    sql = f"""
+        SELECT EXISTS (
+            SELECT 1 FROM variant v
+            WHERE {' AND '.join(conditions)}
+        ) AS found
+    """
+
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, parameters)
+            return bool(cur.fetchone()["found"])
+
+
 def search_population_frequencies(question, population=None, k=20, explicit=None):
     """Busca frecuencias alélicas por variante y población.
 

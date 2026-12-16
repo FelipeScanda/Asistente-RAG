@@ -66,6 +66,17 @@ class ExplicitFilterTests(unittest.TestCase):
         filters = normalize_explicit_filters(identifier="NM_007294.4:c.66dup")
         self.assertEqual(filters, {"identifier": "NM_007294.4:c.66dup"})
 
+    def test_evidence_label_is_reduced_to_its_rs_id(self):
+        # El modelo copia la etiqueta de la evidencia como identificador.
+        filters = normalize_explicit_filters(identifier="CYP2C9 c.1075A>C (p.I359L) (rs1057910)")
+        self.assertEqual(filters, {"rs_id": "rs1057910"})
+        filters = normalize_explicit_filters(identifier="F2 c.*97G>A (RS1799963)")
+        self.assertEqual(filters, {"rs_id": "rs1799963"})
+
+    def test_label_with_several_rs_ids_uses_canonical_name(self):
+        filters = normalize_explicit_filters(identifier="GENE c.1A>G (p.M1V) (rs1, rs2)")
+        self.assertEqual(filters, {"identifier": "GENE c.1A>G (p.M1V)"})
+
     def test_invalid_values_raise_clear_errors(self):
         invalid = [
             {"start": 100},                                  # región sin cromosoma
@@ -278,6 +289,40 @@ class NewToolTests(unittest.TestCase):
             ))
         self.assertEqual(search.call_args.kwargs["explicit"], {"rs_id": "rs671"})
 
+    def test_frequency_tool_reports_missing_variant(self):
+        # Antes decía "Ninguna población tiene datos" aunque la variante no existiera.
+        with mock.patch("rag.search_population_frequencies", return_value=({"rs_id": "rs4989"}, [])), \
+                mock.patch("rag.published_variant_exists", return_value=False), \
+                mock.patch("rag.available_populations") as available:
+            payload = rag.run_tool(tool_call(
+                "consultar_frecuencia_poblacional", {"identificador": "rs4989", "poblacion": "KOREAN"},
+            ))
+        available.assert_not_called()
+        self.assertEqual(len(payload["notes"]), 1)
+        self.assertIn("No se encontró ninguna variante", payload["notes"][0])
+        self.assertNotIn("Ninguna población tiene datos", payload["notes"][0])
+
+    def test_frequency_tool_keeps_population_gap_note(self):
+        with mock.patch("rag.search_population_frequencies", return_value=({"rs_id": "rs671"}, [])), \
+                mock.patch("rag.published_variant_exists", return_value=True), \
+                mock.patch("rag.available_populations", return_value=["SYN_CHL"]):
+            payload = rag.run_tool(tool_call(
+                "consultar_frecuencia_poblacional", {"identificador": "rs671", "poblacion": "SYN_CHL_SUR"},
+            ))
+        self.assertEqual(payload["notes"], [
+            "La población SYN_CHL_SUR no tiene frecuencias para esta variante. "
+            "Poblaciones con datos: SYN_CHL."
+        ])
+
+    def test_compare_tool_reports_missing_variant(self):
+        with mock.patch("rag.compare_frequencies", return_value=({"rs_id": "rs4989"}, [], [])), \
+                mock.patch("rag.published_variant_exists", return_value=False):
+            payload = rag.run_tool(tool_call(
+                "comparar_frecuencias",
+                {"identificador": "rs4989", "poblacion_a": "SYN_CHL", "poblacion_b": "1000G"},
+            ))
+        self.assertIn("No se encontró ninguna variante", payload["notes"][0])
+
     def test_compare_tool_passes_explicit_variant(self):
         with mock.patch("rag.compare_frequencies", return_value=({}, [], [])) as compare:
             rag.run_tool(tool_call(
@@ -370,6 +415,22 @@ class NewToolIntegrationTests(unittest.TestCase):
         self.assertEqual(payload["evidence"], [])
         self.assertIn("SYN_CHL_CENTRO", payload["notes"][0])
         self.assertNotIn("SYN_CHL_SUR,", payload["notes"][0])
+
+    def test_evidence_label_finds_frequencies(self):
+        # M-05-T3 de preguntas-v2: la etiqueta completa como identificador.
+        payload = rag.run_tool(tool_call(
+            "consultar_frecuencia_poblacional",
+            {"identificador": "CYP2C9 c.1075A>C (p.I359L) (rs1057910)", "poblacion": "KOREAN"},
+        ))
+        self.assertEqual(payload["filters"], {"rs_id": "rs1057910"})
+        self.assertEqual(len(payload["evidence"]), 1)
+
+    def test_unknown_variant_is_reported_as_missing(self):
+        payload = rag.run_tool(tool_call(
+            "consultar_frecuencia_poblacional", {"identificador": "rs4989", "poblacion": "KOREAN"},
+        ))
+        self.assertEqual(payload["evidence"], [])
+        self.assertIn("No se encontró ninguna variante", payload["notes"][0])
 
     def test_condition_search_tolerates_different_wording(self):
         names, _ = self.structured("hiperinsulinismo familiar", condicion="familial hyperinsulinism")

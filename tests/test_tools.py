@@ -759,6 +759,7 @@ class PopulationNoteTests(unittest.TestCase):
     def test_missing_population_lists_available_ones(self):
         with mock.patch("rag.search_population_frequencies",
                         return_value=({"rs_id": "rs1"}, [])), \
+                mock.patch("rag.published_variant_exists", return_value=True), \
                 mock.patch("rag.available_populations",
                            return_value=["TST_NORTH", "TST_SOUTH"]):
             result = rag.run_tool(tool_call(

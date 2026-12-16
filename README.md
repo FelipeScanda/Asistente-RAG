@@ -24,6 +24,16 @@ LangExtract extrae rsID, gen y cromosoma de la pregunta; los filtros
 explícitos que entrega el LLM tienen prioridad. El chat y LangExtract usan el
 mismo `OLLAMA_NUM_CTX` para que Ollama no recargue el modelo en cada llamada.
 
+Si el LLM entrega como identificador la etiqueta con que las evidencias
+nombran una variante ("CYP2C9 c.1075A>C (p.I359L) (rs1057910)"), se busca por
+su rsID; si la etiqueta tiene varios rsID, por el nombre canónico. Cuando
+`consultar_frecuencia_poblacional` o `comparar_frecuencias` no encuentran
+filas, distinguen una variante que no existe en GenomIA ("No se encontró
+ninguna variante…") de una variante sin frecuencias en la población pedida
+("La población X no tiene frecuencias… Poblaciones con datos: …"). Antes de
+2026-12-16, un identificador no reconocido se informaba como "Ninguna población
+tiene datos para esta variante"; las corridas anteriores usan esa versión.
+
 El glosario de Sequence Ontology (`seeds/so_variant_terms.json`, términos
 que descienden de `sequence_variant` y `sequence_alteration`) se genera desde
 el archivo oficial `so.obo` con `python scripts/build_so_glossary.py` y se

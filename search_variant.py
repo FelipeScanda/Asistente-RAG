@@ -28,6 +28,13 @@ CHROMOSOME_PATTERN = re.compile(
     r"(?:chr(?:omosome)?|cromosoma)?\s*(\d{1,2}|X|Y|M|MT)", re.IGNORECASE
 )
 GENE_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,63}")
+# Etiqueta con que las evidencias nombran una variante: "<nombre canónico>
+# (rs1, rs2)" (ver evidence.py). En la evaluación (M-05-T3 de preguntas-v2) el
+# modelo copió la etiqueta completa como identificador y la búsqueda no
+# encontró nada, porque la etiqueta no es un identificador de la base.
+VARIANT_LABEL_PATTERN = re.compile(
+    r"(?P<name>.+?)\s*\((?P<rs_ids>rs\d+(?:\s*,\s*rs\d+)*)\)", re.IGNORECASE
+)
 
 # Términos de significancia clínica de ClinVar (como los publica dbSNP) que se
 # aceptan como filtro. Cualquier otro valor se rechaza con un mensaje que
@@ -154,6 +161,12 @@ def normalize_explicit_filters(
 
     identifier = _clean_text(identifier, "identificador")
     if identifier:
+        label = VARIANT_LABEL_PATTERN.fullmatch(identifier)
+        if label:
+            # Etiqueta copiada de una evidencia: con un solo rsID se busca por
+            # él; con varios, por el nombre canónico que los precede.
+            rs_ids = re.split(r"\s*,\s*", label.group("rs_ids"))
+            identifier = rs_ids[0] if len(rs_ids) == 1 else label.group("name").strip()
         match = re.fullmatch(r"rs\s*0*(\d+)", identifier, re.IGNORECASE)
         if match:
             filters["rs_id"] = f"rs{int(match.group(1))}"
