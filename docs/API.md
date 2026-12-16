@@ -46,7 +46,7 @@ configurado y la base GenomIA (`/v1/health` indica si están disponibles).
 |---|---|---|
 | `GENOMIA_API_KEY` | — (obligatoria) | Clave que deben enviar los clientes |
 | `GENOMIA_API_HOST` / `GENOMIA_API_PORT` | `127.0.0.1` / `8000` | Dónde escucha |
-| `GENOMIA_MAX_CONCURRENT` | `1` | Preguntas procesadas a la vez (igual a `OLLAMA_NUM_PARALLEL`) |
+| `GENOMIA_MAX_CONCURRENT` | `1` | Preguntas procesadas a la vez (igual a `OLLAMA_NUM_PARALLEL`; en la P40 se recomienda 2) |
 | `GENOMIA_MAX_QUEUE` | `8` | Preguntas que pueden esperar turno |
 | `GENOMIA_SESSION_TTL_MINUTES` | `30` | Caducidad de una conversación sin uso |
 | `GENOMIA_MAX_SESSIONS` | `100` | Conversaciones abiertas a la vez |
@@ -192,11 +192,68 @@ GPU (ver `README.md`, "API en el clúster"). La API escucha solo en
 `127.0.0.1` del nodo, en un puerto propio del usuario; por ahora se llega a
 ella con un túnel SSH, que el trabajo muestra en su log.
 
+**Recomendado en la P40: 2 preguntas a la vez**
+(`--export=ALL,OLLAMA_NUM_PARALLEL=2`; `genomia.sbatch` usa el mismo valor
+como `GENOMIA_MAX_CONCURRENT`). Ver la prueba de carga más abajo.
+
+### Prueba de carga en la P40 (2026-12-16)
+
+`scripts/load_test.py` en `wuruwe` (Tesla P40), qwen3:8b, valores por
+omisión de Ollama salvo `OLLAMA_NUM_PARALLEL`, preguntas A-001, B-001, C-001 y
+D-001, 2 rondas por nivel. Pruebas `carga-p40-par{1,2,4}-2026-12-16`. Todo
+medido:
+
+| En paralelo | Usuarios | Primer texto mediana / máx. | Total mediana / máx. | Cola máx. | tok/s por usuario | tok/s total | Memoria GPU |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 | 11,0 / 11,9 s | 26,1 / 27,1 s | 0 s | 18,0 | 12,8 | 7,2 GB |
+| 1 | 2 | 14,7 / 34,7 s | 30,8 / 49,4 s | 25,5 s | 17,6 | 13,9 | |
+| 1 | 4 | 43,7 / 70,1 s | 55,7 / 85,7 s | 63,1 s | 17,5 | 14,1 | |
+| 2 | 1 | 9,3 / 9,8 s | 24,4 / 25,1 s | 0 s | 18,0 | 13,7 | 9,6 GB |
+| 2 | 2 | 13,6 / 16,5 s | 32,6 / 34,3 s | 0 s | 13,9 | 17,8 | |
+| 2 | 4 | 22,2 / 44,1 s | 41,9 / 61,7 s | 32,4 s | 13,1 | 19,7 | |
+| 4 | 1 | 9,4 / 10,1 s | 25,6 / 26,2 s | 0 s | 17,1 | 13,1 | 14,4 GB |
+| 4 | 2 | 14,4 / 18,0 s | 43,8 / 50,3 s | 0 s | 8,3 | 13,6 | |
+| 4 | 4 | 20,8 / 29,7 s | 57,4 / 65,4 s | 0 s | 7,7 | 19,7 | |
+
+"tok/s total" es lo que escriben todos los usuarios juntos dividido por el
+tiempo de pared del nivel (incluye herramientas y lectura del contexto).
+
+- **De uno en uno no escala:** con 4 usuarios, el último espera hasta 63 s en
+  la cola y recibe la respuesta completa a los 86 s.
+- **2 en paralelo** producen un 40 % más de texto en total (19,7 frente a
+  14,1 tok/s); cada respuesta se escribe más lento (13 frente a 18 tok/s).
+  Con 4 usuarios, la respuesta completa baja a 42 s de mediana (56 s de uno
+  en uno) y a 62 s de máximo (86 s).
+- **4 en paralelo** no producen más que 2 (19,7 tok/s): reparten la misma
+  capacidad entre más preguntas (~8 tok/s cada una). Nadie espera en la cola
+  y el primer texto llega antes (máximo de 30 s frente a 44 s), pero la
+  respuesta completa tarda más (57 s de mediana). Con 2 usuarios es peor que
+  2 en paralelo (8,3 frente a 13,9 tok/s por usuario); la causa no se
+  investigó.
+- **Texto:** con 1 y 2 en paralelo, toda respuesta con el mismo contexto que
+  `cluster-p40-2026-12-10` fue idéntica a ella. Con 4 en paralelo, 5 de las
+  8 respuestas del nivel de 4 usuarios cambiaron con el mismo contexto
+  (generar varias a la vez cambia levemente los cálculos). Una revisión
+  rápida de las dos que más cambiaron (B-001, A-001) no encontró nada sin
+  respaldo; no se juzgaron con ASTRID.
+- **Decisión:** 2 en paralelo en la P40: la misma capacidad que 4, respuestas
+  completas más rápidas y el mismo texto que la referencia. 4 en paralelo
+  solo convendría si se esperan muchos usuarios a la vez y pesa más que el
+  texto empiece antes.
+
+Precauciones: la muestra es chica (4 preguntas, 42 respuestas) y diferencias
+de pocos segundos pueden ser ruido. Con un usuario, la escritura fue de
+17–18 tok/s, frente a 21 tok/s en la evaluación en la misma P40 (no se
+verificó si había otro trabajo en el nodo). En los tres trabajos, la primera
+A-001 medida, justo después del calentamiento con la misma pregunta, eligió
+otros argumentos (`limite`); se supone, sin verificar, que Ollama reutiliza el
+cálculo guardado de un prompt idéntico y eso altera levemente el resultado.
+
 ## Pendiente
 
 - Definir cómo llega la plataforma al nodo del clúster (puertos, límite de
   tiempo de los trabajos de Slurm, servidor permanente).
-- Medir varias preguntas en paralelo (`OLLAMA_NUM_PARALLEL`) en la P40 y la
-  V100S con `scripts/load_test.py` para elegir `GENOMIA_MAX_CONCURRENT`.
+- Repetir la prueba de carga en la V100S, que escribe casi el doble de
+  rápido: el número de preguntas a la vez podría ser otro.
 - La base de prueba tiene frecuencias chilenas **sintéticas** (`SYN_CHL_*`);
   la base oficial aún no está en producción.

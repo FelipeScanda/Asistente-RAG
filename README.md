@@ -435,9 +435,12 @@ las pruebas: [`docs/API.md`](docs/API.md).
    su log el túnel SSH para llegar a ella desde otro computador:
 
    ```bash
-   sbatch --time=08:00:00 --export=ALL,BASE_PRUEBA_DIR=$HOME/genomia-prueba \
+   sbatch --time=08:00:00 --export=ALL,OLLAMA_NUM_PARALLEL=2,BASE_PRUEBA_DIR=$HOME/genomia-prueba \
        scripts/genomia.sbatch python api.py
    ```
+
+   `OLLAMA_NUM_PARALLEL=2` es lo recomendado en la P40 según la prueba de
+   carga (abajo): atiende 2 preguntas a la vez.
 
    La API sigue escuchando solo en `127.0.0.1` del nodo. Cómo llegará la
    plataforma GenomIA (puertos, límite de tiempo de Slurm) está por acordar.
@@ -456,13 +459,16 @@ La comparación útil es entre trabajos con distinto `OLLAMA_NUM_PARALLEL`
 
 ```bash
 for n in 1 2 4; do
-  sbatch --export=ALL,OLLAMA_NUM_PARALLEL=$n,BASE_PRUEBA_DIR=$HOME/genomia-prueba \
+  sbatch --gres=gpu:p40:1 --job-name=genomia-carga --dependency=singleton \
+      --export=ALL,OLLAMA_NUM_PARALLEL=$n,BASE_PRUEBA_DIR=$HOME/genomia-prueba \
       scripts/genomia.sbatch python -m scripts.load_test --run-id carga-p40-par$n
 done
 ```
 
-Con `BASE_PRUEBA_DIR` los trabajos se ejecutan de a uno (ver "Elegir la GPU
-del clúster"). Para la V100S, agregar `--gres=gpu:V100S-PCIE-32GB:1`. Cada
+Con `BASE_PRUEBA_DIR` solo puede correr un trabajo a la vez (ver "Elegir la
+GPU del clúster"): `--dependency=singleton` hace que Slurm ejecute de a uno
+los trabajos del mismo usuario con el mismo nombre (`genomia-carga`), aunque
+se envíen juntos. Para la V100S, `--gres=gpu:V100S-PCIE-32GB:1`. Cada
 trabajo hace 14 preguntas medidas más una de calentamiento: unos 5 minutos en
 la P40 con `OLLAMA_NUM_PARALLEL=1` (estimado a partir de la media de 17,4 s).
 
@@ -470,6 +476,15 @@ Resultados en `evaluation/load/<run-id>/` (`run.json`, `requests.jsonl`,
 `turns.jsonl`, `summary.json`); la tabla se imprime en el log del trabajo.
 `evaluation/load/` no se versiona; las pruebas de referencia se agregan con
 `git add -f`, como las corridas de evaluación.
+
+**Resultado en la P40 (2026-12-16, `carga-p40-par{1,2,4}-2026-12-16`):** se
+recomienda `OLLAMA_NUM_PARALLEL=2`. Con 4 usuarios a la vez, la respuesta
+completa tarda 42 s de mediana (56 s de uno en uno, 57 s con 4 en paralelo) y
+la GPU escribe 19,7 tok/s en total (14,1 de uno en uno; 4 en paralelo no
+suman más). Con 1 y 2 en paralelo, las respuestas con el mismo contexto son
+idénticas a `cluster-p40-2026-12-10`; con 4 en paralelo cambian 5 de 8. Tabla
+completa y precauciones en `docs/API.md`, "Prueba de carga en la P40". Falta
+la V100S.
 
 ## Pruebas
 

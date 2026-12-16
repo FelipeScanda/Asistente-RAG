@@ -1,0 +1,81 @@
+{
+  "run": {
+    "run_id": "carga-p40-par4-2026-12-16",
+    "started_at": "2026-12-16T17:07:36.208897+00:00",
+    "git_commit": "bf75899",
+    "host": "wuruwe",
+    "gpu": "Tesla P40",
+    "llm_model": "qwen3:8b",
+    "prompt_version": "16072cd5a706",
+    "ollama_num_ctx": 16384,
+    "ollama_server": {
+      "OLLAMA_NUM_PARALLEL": "4",
+      "OLLAMA_FLASH_ATTENTION": null,
+      "OLLAMA_KV_CACHE_TYPE": null
+    },
+    "api_max_concurrent": 4,
+    "api_max_queue": 8,
+    "levels": [
+      1,
+      2,
+      4
+    ],
+    "rounds": 2,
+    "questions": [
+      "A-001",
+      "B-001",
+      "C-001",
+      "D-001"
+    ]
+  },
+  "levels": [
+    {
+      "users": 1,
+      "requests": 2,
+      "ok": 2,
+      "first_text_s_median": 9.39,
+      "first_text_s_max": 10.05,
+      "total_s_median": 25.63,
+      "total_s_max": 26.22,
+      "queue_s_median": 0.0,
+      "queue_s_max": 0.0,
+      "tokens_per_s_per_user_median": 17.05,
+      "tokens_per_s_total": 13.1,
+      "gpu_memory_mib_peak": 14407
+    },
+    {
+      "users": 2,
+      "requests": 4,
+      "ok": 4,
+      "first_text_s_median": 14.44,
+      "first_text_s_max": 18.04,
+      "total_s_median": 43.81,
+      "total_s_max": 50.3,
+      "queue_s_median": 0.0,
+      "queue_s_max": 0.0,
+      "tokens_per_s_per_user_median": 8.25,
+      "tokens_per_s_total": 13.6,
+      "gpu_memory_mib_peak": 14407
+    },
+    {
+      "users": 4,
+      "requests": 8,
+      "ok": 8,
+      "first_text_s_median": 20.82,
+      "first_text_s_max": 29.65,
+      "total_s_median": 57.39,
+      "total_s_max": 65.38,
+      "queue_s_median": 0.0,
+      "queue_s_max": 0.0,
+      "tokens_per_s_per_user_median": 7.7,
+      "tokens_per_s_total": 19.7,
+      "gpu_memory_mib_peak": 14408
+    }
+  ],
+  "distinct_answers": {
+    "A-001": 2,
+    "B-001": 2,
+    "C-001": 2,
+    "D-001": 2
+  }
+}
