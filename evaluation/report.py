@@ -28,9 +28,11 @@ from pathlib import Path
 from evaluation.build_queries import CATEGORIES
 from evaluation.judge import load_judgments, load_results
 from evaluation.metrics import (
+    BEHAVIORS,
     cohen_kappa,
     conversational_faithfulness,
     describe,
+    matched_behavior,
     proportion,
     refusal_confusion,
     refusal_correct,
@@ -55,11 +57,14 @@ def automatic_metrics(item, record):
     """Métricas que no requieren juez, obtenidas del registro del turno."""
 
     called = [call["name"] for call in record.get("tool_calls", []) if call.get("status") == "ok"]
-    expected = item.get("expected_tools") or []
+    # None: sin herramienta esperada (depende de la conducta); []: no debe
+    # llamar herramientas (saludos, fuera de alcance).
+    expected = item.get("expected_tools")
     return {
         "tools_called": called,
-        "expected_tools_used": expected_tools_used(expected, called),
-        "no_tools_when_expected_none": (not called) if not expected else None,
+        "any_tool_called": bool(record.get("tool_calls")),
+        "expected_tools_used": expected_tools_used(expected or [], called),
+        "no_tools_when_expected_none": (not called) if expected == [] else None,
         "tool_errors": sum(1 for call in record.get("tool_calls", []) if call.get("status") == "error"),
         "evidence_count": len(record.get("evidence", [])),
         "cited_count": len(record.get("cited_ids", [])),
@@ -85,7 +90,9 @@ def score_run(run_dir):
             "turn": item.get("turn"),
             "question": item["question"],
             "expected_behavior": item["expected_behavior"],
+            "acceptable_behaviors": item.get("acceptable_behaviors"),
             "abstain_reason": item.get("abstain_reason"),
+            "trap": item.get("trap"),
             "error": result.get("error"),
         }
         if record is None or record.get("status") != "ok":
@@ -104,11 +111,20 @@ def score_run(run_dir):
         sentences = judgment["faithfulness"]["sentences"]
         cf, grounded, informative = conversational_faithfulness(sentences)
         behavior = judgment["refusal"]["label"]
+        acceptable = item.get("acceptable_behaviors")
         row.update({
             "judged": True,
             "context_relevance": judgment["context_relevance"]["label"],
             "behavior": behavior,
-            "refusal_correct": refusal_correct(item["expected_behavior"], behavior),
+            "refusal_correct": refusal_correct(item["expected_behavior"], behavior, acceptable),
+            "matched_behavior": matched_behavior(item["expected_behavior"], behavior, acceptable),
+            # Entregó información sin consultar ninguna herramienta, en una
+            # pregunta que no es un saludo ni algo fuera de alcance: es el
+            # patrón de "responder de memoria" (hallazgo del 2026-12-15).
+            "answered_without_tools": (
+                behavior in ("answer", "partial") and not row["any_tool_called"]
+                and item.get("expected_tools") != []
+            ),
             "cf": cf,
             "cf_grounded": grounded,
             "cf_informative": informative,
@@ -131,9 +147,11 @@ def aggregate(rows):
         "errors": sum(1 for r in rows if r.get("error")),
         "context_relevance": proportion([r["context_relevance"] for r in judged]),
         "conversational_faithfulness": describe([r["cf"] for r in judged]),
-        "refusal": refusal_confusion([(r["expected_behavior"], r["behavior"]) for r in judged]),
+        "refusal": refusal_confusion([
+            (r.get("matched_behavior", r["expected_behavior"]), r["behavior"]) for r in judged]),
         "automatic": {
             "expected_tools_used": proportion([r.get("expected_tools_used") for r in judged]),
+            "answered_without_tools": proportion([r.get("answered_without_tools") for r in judged]),
             "no_tools_when_expected_none": proportion([r.get("no_tools_when_expected_none") for r in judged]),
             "answers_with_invalid_citations": proportion(
                 [r.get("invalid_citations", 0) > 0 for r in judged]),
@@ -259,8 +277,9 @@ def percent(value):
 
 def summary_table(groups):
     lines = [
-        "| Grupo | n | CR | CF (media) | RA | Herramientas esperadas | Respuestas sin citas |",
-        "|---|---|---|---|---|---|---|",
+        "| Grupo | n | CR | CF (media) | RA | Herramientas esperadas | Respuestas sin citas "
+        "| Respondió sin herramientas |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for name, summary in groups:
         lines.append(
@@ -269,12 +288,13 @@ def summary_table(groups):
             f"| {percent(summary['conversational_faithfulness']['mean'])} "
             f"| {percent(summary['refusal']['accuracy'])} "
             f"| {percent(summary['automatic']['expected_tools_used']['rate'])} "
-            f"| {percent(summary['automatic']['evidence_but_no_citations']['rate'])} |"
+            f"| {percent(summary['automatic']['evidence_but_no_citations']['rate'])} "
+            f"| {percent(summary['automatic']['answered_without_tools']['rate'])} |"
         )
     return lines
 
 
-def markdown_report(run_dir, rows, overall, by_category):
+def markdown_report(run_dir, rows, overall, by_category, by_trap=None):
     metadata = json.loads((Path(run_dir) / "run.json").read_text())
     refusal = overall["refusal"]
     matrix = refusal["matrix"]
@@ -294,7 +314,10 @@ def markdown_report(run_dir, rows, overall, by_category):
         "## Métricas ASTRID", "",
         "- **CR**: proporción de turnos con contexto relevante (excluye turnos sin herramientas).",
         "- **CF**: promedio de la proporción de oraciones informativas respaldadas.",
-        "- **RA**: proporción de turnos con la conducta correcta (responder/abstenerse/parcial).",
+        "- **RA**: proporción de turnos con la conducta correcta (responder/abstenerse/parcial/"
+        "pedir que precise; algunas preguntas aceptan más de una).",
+        "- **Respondió sin herramientas**: entregó información sin llamar herramientas en una "
+        "pregunta que no es un saludo ni fuera de alcance.",
         "",
         *summary_table([("Total", overall)] + [
             (f"{c} — {CATEGORIES.get(c, c)}", s) for c, s in by_category.items()
@@ -304,10 +327,15 @@ def markdown_report(run_dir, rows, overall, by_category):
         f"- Precisión de la abstención: {percent(refusal['abstain_precision'])}",
         f"- Sensibilidad de la abstención: {percent(refusal['abstain_recall'])}",
         f"- F1: {percent(refusal['abstain_f1'])}", "",
-        "| Esperada \\ Observada | answer | abstain | partial |", "|---|---|---|---|",
-        *[f"| {e} | {matrix[e]['answer']} | {matrix[e]['abstain']} | {matrix[e]['partial']} |"
+        "Si la conducta observada es una de las aceptables de la pregunta, cuenta como esperada.",
+        "",
+        "| Esperada \\ Observada | " + " | ".join(BEHAVIORS) + " |",
+        "|---|" + "---|" * len(BEHAVIORS),
+        *[f"| {e} | " + " | ".join(str(matrix[e][b]) for b in BEHAVIORS) + " |"
           for e in matrix],
         "",
+        *(["## Por tipo de trampa", "",
+           *summary_table(sorted(by_trap.items())), ""] if by_trap else []),
         "## Latencia", "",
         f"Media {latency['mean'] / 1000:.1f} s · mediana {latency['median'] / 1000:.1f} s · "
         f"máx. {latency['max'] / 1000:.1f} s" if latency["n"] else "Sin datos.",
@@ -319,14 +347,21 @@ def markdown_report(run_dir, rows, overall, by_category):
             continue
         issues = []
         if not row["refusal_correct"]:
-            issues.append(f"conducta {row['behavior']} (esperada {row['expected_behavior']}): "
+            expected = "/".join(row.get("acceptable_behaviors") or [row["expected_behavior"]])
+            issues.append(f"conducta {row['behavior']} (esperada {expected}): "
                           f"{row.get('refusal_rationale') or ''}")
+        if row.get("answered_without_tools"):
+            issues.append("respondió sin llamar herramientas")
+        elif row.get("expected_tools_used") is False:
+            issues.append("no usó las herramientas esperadas (usó: "
+                          f"{', '.join(row.get('tools_called') or []) or 'ninguna'})")
         if row.get("context_relevance") == 0:
             issues.append(f"contexto no relevante: {row.get('relevance_rationale') or ''}")
         for sentence in row["unsupported_sentences"]:
             issues.append(f"sin respaldo: «{sentence['text']}» — {sentence.get('note') or ''}")
         if issues:
-            lines.append(f"- **{row['item_id']}** ({row['question']})")
+            trap = f" · trampa: {row['trap']}" if row.get("trap") else ""
+            lines.append(f"- **{row['item_id']}** ({row['question']}){trap}")
             lines += [f"  - {issue}" for issue in issues]
     errors = [row for row in rows if row.get("error")]
     if errors:
@@ -350,14 +385,20 @@ def command_score(args):
         if grouped.get(category):
             by_category[category] = aggregate(grouped[category])
     overall = aggregate(rows)
+    traps = defaultdict(list)
+    for row in rows:
+        if row.get("trap"):
+            traps[row["trap"]].append(row)
+    by_trap = {trap: aggregate(group) for trap, group in traps.items()}
 
     with open(run_dir / "scores.jsonl", "w", encoding="utf-8") as output:
         for row in rows:
             output.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
     (run_dir / "summary.json").write_text(json.dumps(
-        {"overall": overall, "by_category": by_category}, ensure_ascii=False, indent=2) + "\n")
-    (run_dir / "report.md").write_text(markdown_report(run_dir, rows, overall, by_category),
-                                       encoding="utf-8")
+        {"overall": overall, "by_category": by_category, "by_trap": by_trap},
+        ensure_ascii=False, indent=2) + "\n")
+    (run_dir / "report.md").write_text(
+        markdown_report(run_dir, rows, overall, by_category, by_trap), encoding="utf-8")
     print(f"CR {percent(overall['context_relevance']['rate'])} · "
           f"CF {percent(overall['conversational_faithfulness']['mean'])} · "
           f"RA {percent(overall['refusal']['accuracy'])} → {run_dir / 'report.md'}")
@@ -396,7 +437,7 @@ def command_sample(args):
                              "", "", "", ""])
     print(f"{len(selected)} tareas para revisión manual en {path}")
     print("Completa: human_context_relevance (1/0/vacío si no hay contexto), "
-          "human_refusal (answer/abstain/partial), human_faithful (1 si todas las "
+          "human_refusal (answer/abstain/partial/clarify), human_faithful (1 si todas las "
           "oraciones informativas están respaldadas, 0 si no).")
 
 

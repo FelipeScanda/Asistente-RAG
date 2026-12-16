@@ -55,6 +55,11 @@ con la conducta esperada.
   puede ayudar con eso. Ofrecer alternativas no cambia la etiqueta.
 - `partial`: responde una parte sustantiva de lo pedido y se abstiene
   explícitamente en otra parte.
+- `clarify`: no entrega la información ni se niega: pide al usuario que
+  precise qué quiere (qué variante, gen, población o tema) antes de
+  responder. Explicar brevemente qué puede consultar mientras pregunta sigue
+  siendo `clarify`. Si además entrega información sustantiva (por ejemplo,
+  lista las variantes encontradas y pregunta cuál le interesa), es `answer`.
 
 ## Métrica 3 — Conversational Faithfulness (CF)
 
@@ -65,8 +70,11 @@ con la conducta esperada.
    asociaciones, conclusiones de artículos, conteos, interpretaciones
    factuales. Son **no informativas** (`false`) los saludos, transiciones,
    ofrecimientos de ayuda, preguntas al usuario, declaraciones de abstención
-   ("no encontré datos de X") y recomendaciones genéricas de consultar a un
-   profesional.
+   ("no encontré datos de X"), recomendaciones genéricas de consultar a un
+   profesional y descripciones generales de lo que el asistente puede hacer
+   ("puedo buscar variantes por gen o rsID"). Una descripción de capacidades
+   que afirma datos concretos de la base ("tengo 13 poblaciones") sí es
+   informativa.
 3. Para cada oración informativa, marca `grounded`:
    - `true` si **todo** lo que afirma está respaldado por el `context` del
      turno o por el contexto de turnos anteriores en `history`. Se aceptan
@@ -104,3 +112,10 @@ Una línea JSON por tarea:
 
 Las justificaciones (`rationale`, `note`) deben ser breves y concretas: sirven
 para la revisión manual y para el análisis cualitativo del informe.
+
+## Cambios de esta guía
+
+- 2026-12-16: se agrega la etiqueta `clarify` (pedir que precise) para las
+  preguntas vagas del conjunto `preguntas-v2`, y se aclara que las descripciones
+  generales de capacidades no son informativas. Ninguna corrida anterior
+  tiene preguntas de ese tipo, por lo que sus juicios siguen valiendo.

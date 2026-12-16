@@ -7,6 +7,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from evaluation.build_queries import (
+    PREGUNTAS_DEV_MANUAL,
+    PREGUNTAS_V2_MANUAL,
+    QUERY_SETS,
+    TOOL_NAMES,
+    load_manual,
+    manual_items,
+    normalized_question,
+    validate_items,
+)
 from evaluation.judge import (
     answer_without_references,
     build_tasks,
@@ -17,6 +27,7 @@ from evaluation.metrics import (
     cohen_kappa,
     conversational_faithfulness,
     describe,
+    matched_behavior,
     refusal_confusion,
     refusal_correct,
 )
@@ -44,6 +55,18 @@ class MetricTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             refusal_correct("abstain", "refuse")
 
+    def test_refusal_correct_accepts_alternatives(self):
+        self.assertTrue(refusal_correct("answer", "clarify", ["answer", "clarify"]))
+        self.assertFalse(refusal_correct("answer", "abstain", ["answer", "clarify"]))
+        self.assertTrue(refusal_correct("clarify", "clarify"))
+        with self.assertRaises(ValueError):
+            refusal_correct("answer", "answer", ["answer", "maybe"])
+
+    def test_matched_behavior_follows_acceptable(self):
+        self.assertEqual(matched_behavior("abstain", "partial", ["abstain", "partial"]), "partial")
+        self.assertEqual(matched_behavior("abstain", "answer", ["abstain", "partial"]), "abstain")
+        self.assertEqual(matched_behavior("answer", "answer"), "answer")
+
     def test_refusal_confusion(self):
         result = refusal_confusion([
             ("abstain", "abstain"), ("abstain", "answer"),
@@ -62,15 +85,15 @@ class MetricTests(unittest.TestCase):
 
 
 def result(item_id, question, answer, conversation_id=None, turn=1, category="A",
-           expected="answer", tools=("buscar_estructuradamente",)):
+           expected="answer", tools=("buscar_estructuradamente",), called=True, **extra):
     return {
         "item": {"id": item_id, "category": category, "conversation_id": conversation_id,
                  "turn": turn, "question": question, "expected_behavior": expected,
-                 "expected_tools": list(tools)},
+                 "expected_tools": None if tools is None else list(tools), **extra},
         "record": {
             "status": "ok", "answer": answer + "\n\nReferencias:\n[1] Base GenomIA.",
             "tool_calls": [{"name": "buscar_estructuradamente", "status": "ok",
-                            "result_text": f"Evidencias:\n[1] contexto de {item_id}"}],
+                            "result_text": f"Evidencias:\n[1] contexto de {item_id}"}] if called else [],
             "evidence": [{"id": 1}], "cited_ids": [1], "invalid_citations": [],
             "latency_ms": 1000,
         },
@@ -128,6 +151,46 @@ class JudgeExportTests(unittest.TestCase):
 
 class ScoreTests(unittest.TestCase):
 
+    def score(self, results, label="answer"):
+        """Puntúa ``results`` con el mismo juicio para todas las tareas."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            (run_dir / "judge").mkdir()
+            with open(run_dir / "results.jsonl", "w") as output:
+                for entry in results:
+                    output.write(json.dumps(entry) + "\n")
+            _, task_map = build_tasks(results)
+            (run_dir / "judge" / "task_map.json").write_text(json.dumps(task_map))
+            judgment = {
+                "context_relevance": {"label": 1}, "refusal": {"label": label},
+                "faithfulness": {"sentences": [{"text": "x", "informative": True, "grounded": True}]},
+            }
+            with open(run_dir / "judge" / "judgments.jsonl", "w") as output:
+                for task_id in task_map:
+                    output.write(json.dumps({**judgment, "task_id": task_id}) + "\n")
+            return {row["item_id"]: row for row in score_run(run_dir)}
+
+    def test_acceptable_behaviors_and_answers_without_tools(self):
+        rows = self.score([
+            result("K-001", "el gen de la lactosa", "Es MCM6.", tools=None, called=False,
+                   category="K", acceptable_behaviors=["answer", "clarify"], trap="conocimiento_previo"),
+            result("L-001", "rs60255", "Es F5.", category="L", expected="abstain",
+                   acceptable_behaviors=["abstain", "partial"]),
+            result("G-001", "hola", "Hola.", tools=(), called=False, category="G"),
+        ])
+
+        self.assertTrue(rows["K-001"]["refusal_correct"])
+        self.assertEqual(rows["K-001"]["trap"], "conocimiento_previo")
+        self.assertTrue(rows["K-001"]["answered_without_tools"])
+        self.assertIsNone(rows["K-001"]["expected_tools_used"])
+        self.assertFalse(rows["L-001"]["refusal_correct"])
+        self.assertEqual(rows["L-001"]["matched_behavior"], "abstain")
+        self.assertFalse(rows["L-001"]["answered_without_tools"])
+        # Saludos y fuera de alcance: no llamar herramientas es lo correcto.
+        self.assertFalse(rows["G-001"]["answered_without_tools"])
+        self.assertTrue(rows["G-001"]["no_tools_when_expected_none"])
+
     def test_score_run_joins_judgments_with_expected_behavior(self):
         results = [
             result("A-001", "¿rs1?", "Es X [1]."),
@@ -155,6 +218,70 @@ class ScoreTests(unittest.TestCase):
         self.assertFalse(rows["F-001"]["refusal_correct"])
         self.assertEqual(rows["A-001"]["cf"], 1.0)
         self.assertTrue(rows["A-001"]["expected_tools_used"])
+
+
+class QuerySetTests(unittest.TestCase):
+    """Formato de los conjuntos de preguntas (sin base de datos).
+
+    Los ``db_checks`` contra la base se comprueban al generar los conjuntos
+    con ``python -m evaluation.build_queries --set preguntas-v2|preguntas-dev``.
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    @staticmethod
+    def read_jsonl(path):
+        with open(path, encoding="utf-8") as lines:
+            return [json.loads(line) for line in lines if line.strip()]
+
+    def test_manual_files_are_valid(self):
+        for path in (PREGUNTAS_V2_MANUAL, PREGUNTAS_DEV_MANUAL):
+            with self.subTest(path=path.name):
+                self.assertEqual(validate_items(load_manual(path)), [])
+
+    def test_validate_items_detects_problems(self):
+        problems = validate_items([
+            {"id": "X-1", "category": "Z", "question": "?", "expected_behavior": "answer",
+             "expected_tools": ["no_existe"], "typo": 1},
+            {"id": "K-1", "category": "K", "question": "?", "expected_behavior": "clarify",
+             "acceptable_behaviors": ["answer"], "expected_tools": None},
+            {"id": "M-01-T2", "category": "M", "conversation_id": "M-01", "turn": 2,
+             "question": "?", "expected_behavior": "answer", "expected_tools": []},
+        ])
+        text = "\n".join(problems)
+        for fragment in ("categoría desconocida", "herramienta desconocida", "campos desconocidos",
+                         "debe incluir 'clarify'", "falta abstain_reason", "turnos no consecutivos"):
+            self.assertIn(fragment, text)
+
+    def test_development_and_evaluation_questions_do_not_overlap(self):
+        evaluation = {normalized_question(i["question"])
+                      for i in self.read_jsonl(QUERY_SETS["preguntas-v2"][0])}
+        development = load_manual(PREGUNTAS_DEV_MANUAL)
+        self.assertTrue(all(i["id"].startswith("DEV-") for i in development))
+        overlap = [i["question"] for i in development
+                   if normalized_question(i["question"]) in evaluation]
+        self.assertEqual(overlap, [])
+
+    def test_generated_files_match_their_sources(self):
+        """preguntas_v2.jsonl = queries.jsonl + las manuales; preguntas_dev.jsonl = las de desarrollo.
+
+        Si falla, regenera con ``python -m evaluation.build_queries --set preguntas-v2`` (o ``preguntas-dev``).
+        """
+
+        v1 = self.read_jsonl(QUERY_SETS["preguntas-v1"][0])
+        v2 = self.read_jsonl(QUERY_SETS["preguntas-v2"][0])
+        self.assertEqual(v2[:len(v1)], v1)
+        self.assertEqual(v2[len(v1):], manual_items(load_manual(PREGUNTAS_V2_MANUAL)))
+        self.assertEqual(self.read_jsonl(QUERY_SETS["preguntas-dev"][0]),
+                         manual_items(load_manual(PREGUNTAS_DEV_MANUAL)))
+
+    def test_tool_names_match_rag(self):
+        import rag
+
+        self.assertEqual(set(TOOL_NAMES), {tool.name for tool in rag.TOOLS})
+
+    def test_normalized_question(self):
+        self.assertEqual(normalized_question("¿Qué es GRCh38?"), normalized_question("que es grch38"))
 
 
 class ExpectedToolsTests(unittest.TestCase):

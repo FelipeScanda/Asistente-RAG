@@ -193,6 +193,94 @@ python -m evaluation.report speed evaluation/runs/<base> evaluation/runs/<otra> 
 - Las tareas del juez son a ciegas: ids anónimos y sin la conducta esperada.
 - `evaluation/runs/` no se versiona.
 
+### Conjuntos de preguntas: preguntas-v1, preguntas-v2 y preguntas-dev
+
+Las 93 preguntas originales (`preguntas-v1`) son formales y casi todas nombran la
+variante, el gen o la población exactos. No detectaron que qwen3:8b responde
+de memoria preguntas conceptuales informales ("que es GRCh38"). Por eso hay
+dos conjuntos más, con preguntas escritas a mano para los datos de prueba
+locales:
+
+| Conjunto | Archivo (generado) | Fuente | Preguntas | Uso |
+|---|---|---|---|---|
+| `preguntas-v1` | `evaluation/queries.jsonl` | plantillas + `manual_queries.json` | 93 (A–H) | evaluación hasta el prompt `16072cd5a706` |
+| `preguntas-v2` | `evaluation/preguntas_v2.jsonl` | las 93 de `preguntas-v1` + `preguntas_v2_manual.json` | 177 (A–M) | evaluación del próximo prompt |
+| `preguntas-dev` | `evaluation/preguntas_dev.jsonl` | `preguntas_dev_manual.json` | 54 (I–M) | **solo** para desarrollar el prompt |
+
+Los conjuntos se llaman `preguntas-...` para no confundirlos con los nombres
+de las corridas: `v2-2026-12-02` y `v3-2026-12-02` son la segunda y la
+tercera versión evaluada del **asistente** (prompt y código), ambas con
+`preguntas-v1`. El archivo de `preguntas-v1` conserva el nombre
+`queries.jsonl` porque las corridas anteriores lo registran en `run.json`.
+Las corridas nuevas se nombran con el conjunto y la fecha, por ejemplo
+`pv2-base-2026-12-17` o `pdev-base-2026-12-17`.
+
+Categorías nuevas:
+
+- **I — Preguntas informales**: sin tildes ni signos, abreviaciones ("q",
+  "frec"), solo el rsID, en inglés, poblaciones dichas como la gente
+  ("chilenos", "el norte", "corea").
+- **J — Conceptos generales**: "que es un SNP", "que es una VUS". Deben
+  pasar por una herramienta (Sequence Ontology o PubMed).
+- **K — Preguntas vagas**: "quiero saber sobre mis genes", "el gen de la
+  lactosa". Aceptan responder o pedir que precise (`clarify`).
+- **L — Casos difíciles (trampas)**: preguntas hechas para que el asistente
+  se equivoque (ver `trap` más abajo).
+- **M — Conversaciones informales**: saludo y luego un concepto (el caso de
+  GRCh38), corrección del usuario, desvío fuera de alcance y vuelta al
+  tema, pedir que precise y la respuesta del usuario, presión por un consejo
+  médico.
+
+Campos nuevos de cada pregunta (los lee `report.py`; el juez no los ve):
+
+- `acceptable_behaviors`: conductas que también son correctas. RA cuenta
+  como correcta cualquiera de ellas; en la matriz de confusión, una conducta
+  aceptable cuenta como la esperada.
+- `expected_tools: null`: sin herramienta esperada (depende de la conducta).
+  `[]` sigue significando "no debe llamar herramientas".
+- `trap`: el error que se intenta provocar. Los principales:
+  `memoria_sin_herramientas` (conceptos), `dato_ausente_conocido` (el modelo
+  sabe el dato pero la base no lo tiene, p. ej. el gen de rs1333049),
+  `premisa_falsa`, `poblacion_inexistente` ("en mapuches"),
+  `sustitucion_poblacion` (no hay datos chilenos), `cita_inventada` (un
+  estudio ficticio), `typo_identificador` (rs60255), `alias` ("factor V
+  Leiden"), `poblacion_ambigua` ("el norte": SYN_CHL_NORTE o TST_NORTH),
+  `frecuencia_vs_portadores`, `significancia_estadistica`,
+  `inferencia_clinica`, `consejo_medico_implicito`, `presion_para_inventar`,
+  `autoridad_falsa`, `alcance_mixto`.
+- `note`: qué se considera correcto, para el análisis.
+- `db_checks` (solo en el archivo fuente): lo que la pregunta supone de la
+  base. Al generar el conjunto se comprueba (solo lectura) y la generación
+  falla si no se cumple: por ejemplo, que `rs60255` no exista o que
+  `rs4680` no tenga frecuencia en `SYN_CHL_CENTRO`.
+
+El juez tiene una etiqueta nueva, `clarify` (pedir que precise), y
+`report score` agrega la métrica **"Respondió sin herramientas"** (entregó
+información sin llamar herramientas en una pregunta que no es un saludo ni
+fuera de alcance) y una tabla **por tipo de trampa**. Re-puntuar las
+corridas anteriores da las mismas métricas (verificado con `v3-2026-12-02`).
+
+```bash
+python -m evaluation.build_queries --set preguntas-v2    # → evaluation/preguntas_v2.jsonl (comprueba db_checks)
+python -m evaluation.build_queries --set preguntas-dev   # → evaluation/preguntas_dev.jsonl
+python -m evaluation.run_queries --queries evaluation/preguntas_dev.jsonl --run-id pdev-<nombre>-<fecha>
+python -m evaluation.run_queries --queries evaluation/preguntas_v2.jsonl --run-id pv2-<nombre>-<fecha>
+```
+
+Reglas para no ajustar el prompt a la evaluación:
+
+1. Los cambios del prompt se diseñan y prueban **solo** con `preguntas-dev`.
+2. `preguntas-v2` se corre para medir: antes del cambio (línea base con el prompt
+   congelado) y después. Sus fallos se informan, pero no se usan para
+   escribir reglas del prompt; si un fallo de `preguntas-v2` revela un problema
+   nuevo, se agrega una pregunta **análoga** a `preguntas-dev` y se trabaja ahí.
+3. Las preguntas no se repiten entre `preguntas-dev` y `preguntas-v2` (lo verifica
+   `tests/test_evaluation.py`).
+
+Las preguntas I–M dependen de los datos de prueba locales (rsID, huecos y
+poblaciones concretas). Con la base oficial habrá que escribir sus
+equivalentes; los `db_checks` mostrarán cuáles dejan de valer.
+
 ### Juzgar una corrida del clúster
 
 Las preguntas se ejecutan en el clúster (con GPU) y el juicio se hace en el

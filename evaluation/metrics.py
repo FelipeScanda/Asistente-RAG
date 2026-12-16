@@ -3,8 +3,8 @@
 Definiciones (Chowdhury et al., arXiv:2501.08208):
 
 - Context Relevance (CR): binaria, ¿el contexto recuperado es relevante?
-- Refusal Accuracy (RA): binaria, ¿la conducta (responder o abstenerse) es la
-  correcta?
+- Refusal Accuracy (RA): binaria, ¿la conducta (responder, abstenerse,
+  responder en parte o pedir que precise) es la correcta?
 - Conversational Faithfulness (CF): oraciones informativas respaldadas por el
   contexto / oraciones informativas; CF = 1 si no hay oraciones informativas.
 """
@@ -13,7 +13,10 @@ import statistics
 from collections import Counter
 
 
-BEHAVIORS = ("answer", "abstain", "partial")
+# "clarify" (pedir al usuario que precise) se agregó el 2026-12-16 para las
+# preguntas vagas del conjunto preguntas-v2. Las ejecuciones anteriores no lo usan, así
+# que sus métricas no cambian.
+BEHAVIORS = ("answer", "abstain", "partial", "clarify")
 
 
 def conversational_faithfulness(sentences):
@@ -26,12 +29,25 @@ def conversational_faithfulness(sentences):
     return grounded / len(informative), grounded, len(informative)
 
 
-def refusal_correct(expected, predicted):
-    """La conducta es correcta si coincide exactamente con la esperada."""
+def refusal_correct(expected, predicted, acceptable=None):
+    """La conducta es correcta si coincide con la esperada o con una de las
+    ``acceptable`` (las preguntas vagas admiten responder o pedir que precise)."""
 
-    if expected not in BEHAVIORS or predicted not in BEHAVIORS:
-        raise ValueError(f"Conducta inválida: esperada={expected!r}, juez={predicted!r}")
-    return expected == predicted
+    allowed = set(acceptable or ()) | {expected}
+    if any(b not in BEHAVIORS for b in allowed | {predicted}):
+        raise ValueError(f"Conducta inválida: esperada={sorted(allowed)!r}, juez={predicted!r}")
+    return predicted in allowed
+
+
+def matched_behavior(expected, predicted, acceptable=None):
+    """Conducta esperada "efectiva" para la matriz de confusión: si la
+    observada es aceptable, cuenta como esperada; si no, la principal.
+
+    Así la diagonal de la matriz coincide con RA y una abstención aceptable
+    no se cuenta como falso positivo de la abstención.
+    """
+
+    return predicted if refusal_correct(expected, predicted, acceptable) else expected
 
 
 def refusal_confusion(pairs):

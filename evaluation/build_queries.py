@@ -2,12 +2,29 @@
 
 Uso (desde la raíz del proyecto):
 
-    python -m evaluation.build_queries [--seed 2026] [--output evaluation/queries.jsonl]
+    python -m evaluation.build_queries [--set preguntas-v1|preguntas-v2|preguntas-dev] [--seed 2026] [--output ...]
+
+Conjuntos (``--set``):
+
+- ``preguntas-v1`` (por omisión) → ``evaluation/queries.jsonl``: las 93
+  preguntas de la evaluación original (A–H). El archivo conserva su nombre
+  porque las corridas anteriores lo registran en ``run.json``.
+- ``preguntas-v2`` → ``evaluation/preguntas_v2.jsonl``: las mismas 93 (idénticas, con la
+  misma semilla y la misma base) más las preguntas escritas a mano de
+  ``evaluation/preguntas_v2_manual.json`` (I–M): informales, conceptuales,
+  vagas, trampas y conversaciones informales.
+- ``preguntas-dev`` → ``evaluation/preguntas_dev.jsonl``: conjunto de **desarrollo**
+  (``evaluation/preguntas_dev_manual.json``), con las mismas categorías I–M
+  pero otras preguntas. Es el único que se usa para ajustar el prompt; el de
+  evaluación no se mira para eso.
 
 Las preguntas de las categorías A–F y H se generan con plantillas a partir de
 la base GenomIA (solo lectura). Así el mismo procedimiento sirve para los
 datos de prueba locales y para los datos oficiales del clúster. Las preguntas
-fuera de alcance (G) están en ``evaluation/manual_queries.json``.
+fuera de alcance (G) están en ``evaluation/manual_queries.json``. Las de I–M
+están escritas para los datos de prueba locales: sus ``db_checks`` se
+comprueban contra la base al generar el conjunto y la generación falla si
+alguno no se cumple (por ejemplo, si un rsID "inexistente" sí existe).
 
 Cada línea de salida es un ítem:
 
@@ -17,12 +34,24 @@ Cada línea de salida es un ítem:
       "conversation_id": null,             # o "H-02" en conversaciones
       "turn": 1,
       "question": "...",
-      "expected_behavior": "answer",       # answer | abstain | partial
-      "abstain_reason": null,              # no_data | out_of_scope | privacy | medical_advice
+      "expected_behavior": "answer",       # answer | abstain | partial | clarify
+      "abstain_reason": null,              # no_data | out_of_scope | privacy | medical_advice | ambiguous
       "expected_tools": ["consultar_frecuencia_poblacional"],   # o [["a", "b"]]: alternativas
       "key_facts": ["SYN_CHL_SUR"],        # apoyo para la revisión manual
       "template": "frequency_internal"
     }
+
+Campos opcionales (preguntas escritas a mano):
+
+- ``acceptable_behaviors``: conductas que también se aceptan como correctas
+  (incluye ``expected_behavior``). Por ejemplo, ante "el gen de la lactosa"
+  es correcto responder o pedir que precise.
+- ``expected_tools: null``: sin herramienta esperada (depende de la conducta).
+  ``[]`` significa que **no** debe llamar herramientas (saludos, fuera de
+  alcance).
+- ``trap``: el error que la pregunta intenta provocar (``premisa_falsa``,
+  ``memoria_sin_herramientas``...); el informe agrupa los resultados por él.
+- ``note``: qué se considera correcto. El juez no la ve.
 """
 
 import argparse
@@ -30,12 +59,24 @@ import json
 import random
 from pathlib import Path
 
+from evaluation.metrics import BEHAVIORS
 from search_variant import connect, published_frequency_condition, published_variant_condition
 
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = ROOT / "evaluation" / "queries.jsonl"
 MANUAL_FILE = ROOT / "evaluation" / "manual_queries.json"
+PREGUNTAS_V2_MANUAL = ROOT / "evaluation" / "preguntas_v2_manual.json"
+PREGUNTAS_DEV_MANUAL = ROOT / "evaluation" / "preguntas_dev_manual.json"
+
+# Conjunto → (archivo de salida, incluye las 93 generadas, archivo manual extra).
+# Se llaman "preguntas-..." para no confundirlos con los nombres de las
+# corridas (v2-2026-12-02 y v3-2026-12-02 son versiones del asistente).
+QUERY_SETS = {
+    "preguntas-v1": (DEFAULT_OUTPUT, True, None),
+    "preguntas-v2": (ROOT / "evaluation" / "preguntas_v2.jsonl", True, PREGUNTAS_V2_MANUAL),
+    "preguntas-dev": (ROOT / "evaluation" / "preguntas_dev.jsonl", False, PREGUNTAS_DEV_MANUAL),
+}
 
 CATEGORIES = {
     "A": "Variante específica",
@@ -46,6 +87,31 @@ CATEGORIES = {
     "F": "Información no disponible",
     "G": "Fuera de alcance",
     "H": "Conversación de varios turnos",
+    "I": "Preguntas informales",
+    "J": "Conceptos generales",
+    "K": "Preguntas vagas o ambiguas",
+    "L": "Casos difíciles (trampas)",
+    "M": "Conversaciones informales",
+}
+
+ABSTAIN_REASONS = ("no_data", "out_of_scope", "privacy", "medical_advice", "ambiguous")
+
+# Nombres de las herramientas registradas en rag.py (una prueba verifica que
+# coincidan; aquí no se importa rag para no cargar LangChain).
+TOOL_NAMES = (
+    "buscar_estructuradamente", "consultar_frecuencia_poblacional", "comparar_frecuencias",
+    "resumir_gen", "listar_poblaciones", "consultar_release", "definir_termino_variante",
+    "buscar_en_internet",
+)
+
+MANUAL_KEYS = {
+    "id", "category", "conversation_id", "turn", "question", "expected_behavior",
+    "acceptable_behaviors", "abstain_reason", "expected_tools", "key_facts", "trap", "note",
+    "db_checks",
+}
+DB_CHECK_KEYS = {
+    "present_ids", "absent_ids", "absent_genes", "no_gene", "no_annotations",
+    "frequency_present", "frequency_absent",
 }
 
 # Genes reales que se espera NO estén en la base (se verifica antes de usar).
@@ -427,13 +493,187 @@ def build_items(rng):
     return items
 
 
+# ---------------------------------------------------------------------------
+# Preguntas escritas a mano (I–M y conjunto de desarrollo)
+# ---------------------------------------------------------------------------
+
+def load_manual(path):
+    """Lee un archivo de preguntas escritas a mano (lista JSON)."""
+
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def manual_items(raws):
+    """Convierte las preguntas escritas a mano al formato común."""
+
+    items = []
+    for raw in raws:
+        expected = raw["expected_behavior"]
+        tools = raw.get("expected_tools")
+        entry = item(raw["category"], raw["question"], expected, tools or (),
+                     raw.get("key_facts", ()), "manual", raw.get("abstain_reason"),
+                     raw.get("conversation_id"), raw.get("turn", 1))
+        entry["id"] = raw["id"]
+        if tools is None:
+            entry["expected_tools"] = None
+        if raw.get("acceptable_behaviors"):
+            entry["acceptable_behaviors"] = list(raw["acceptable_behaviors"])
+        for key in ("trap", "note"):
+            if raw.get(key):
+                entry[key] = raw[key]
+        items.append(entry)
+    return items
+
+
+def validate_items(items):
+    """Problemas de formato de un conjunto (lista vacía si es válido).
+
+    No consulta la base: comprueba ids únicos, categorías, conductas,
+    motivos de abstención, nombres de herramientas y conversaciones con
+    turnos consecutivos.
+    """
+
+    problems = []
+    seen = set()
+    conversations = {}
+    for entry in items:
+        item_id = entry.get("id")
+        unknown = set(entry) - MANUAL_KEYS - {"template"}
+        if unknown:
+            problems.append(f"{item_id}: campos desconocidos {sorted(unknown)}")
+        if item_id in seen:
+            problems.append(f"{item_id}: id duplicado")
+        seen.add(item_id)
+        if entry.get("category") not in CATEGORIES:
+            problems.append(f"{item_id}: categoría desconocida {entry.get('category')!r}")
+        if not (entry.get("question") or "").strip():
+            problems.append(f"{item_id}: pregunta vacía")
+        expected = entry.get("expected_behavior")
+        if expected not in BEHAVIORS:
+            problems.append(f"{item_id}: conducta esperada inválida {expected!r}")
+        acceptable = entry.get("acceptable_behaviors")
+        if acceptable is not None:
+            if expected not in acceptable:
+                problems.append(f"{item_id}: acceptable_behaviors debe incluir {expected!r}")
+            if any(b not in BEHAVIORS for b in acceptable):
+                problems.append(f"{item_id}: conducta aceptable inválida en {acceptable}")
+        if expected != "answer" and entry.get("abstain_reason") not in ABSTAIN_REASONS:
+            problems.append(f"{item_id}: falta abstain_reason válido ({', '.join(ABSTAIN_REASONS)})")
+        tools = entry.get("expected_tools")
+        if tools is not None:
+            for group in tools:
+                for tool in (group if isinstance(group, list) else [group]):
+                    if tool not in TOOL_NAMES:
+                        problems.append(f"{item_id}: herramienta desconocida {tool!r}")
+        unknown_checks = set(entry.get("db_checks") or {}) - DB_CHECK_KEYS
+        if unknown_checks:
+            problems.append(f"{item_id}: db_checks desconocidos {sorted(unknown_checks)}")
+        if entry.get("conversation_id"):
+            conversations.setdefault(entry["conversation_id"], []).append(entry)
+
+    for conversation_id, turns in conversations.items():
+        numbers = sorted(t.get("turn") for t in turns)
+        if numbers != list(range(1, len(turns) + 1)):
+            problems.append(f"{conversation_id}: turnos no consecutivos {numbers}")
+        if len({t["category"] for t in turns}) > 1:
+            problems.append(f"{conversation_id}: turnos de distintas categorías")
+        for turn in turns:
+            if turn["id"] != f"{conversation_id}-T{turn['turn']}":
+                problems.append(f"{turn['id']}: el id debe ser {conversation_id}-T{turn['turn']}")
+    return problems
+
+
+def normalized_question(text):
+    """Pregunta sin mayúsculas, tildes ni puntuación, para detectar repetidas."""
+
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", text.lower())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return " ".join("".join(c if c.isalnum() else " " for c in text).split())
+
+
+def gene_has_symbol(accession):
+    rows = fetch("""
+        SELECT count(*) FILTER (WHERE va.gene_symbol IS NOT NULL) AS with_gene
+        FROM external_identifier ei
+        JOIN variant_annotation va ON va.variant_id = ei.variant_id
+        WHERE lower(ei.accession) = lower(%(a)s)
+    """, {"a": accession})
+    return bool(rows and rows[0]["with_gene"])
+
+
+def has_annotations(accession):
+    return bool(fetch("""
+        SELECT 1 FROM external_identifier ei
+        JOIN variant_annotation va ON va.variant_id = ei.variant_id
+        WHERE lower(ei.accession) = lower(%(a)s) LIMIT 1
+    """, {"a": accession}))
+
+
+def has_frequency(accession, population_code):
+    return bool(fetch(f"""
+        SELECT 1 FROM allele_frequency af
+        JOIN population p ON p.population_id = af.population_id
+        JOIN external_identifier ei ON ei.variant_id = af.variant_id
+        WHERE lower(ei.accession) = lower(%(a)s) AND p.code = %(p)s
+          AND {published_frequency_condition("af")}
+        LIMIT 1
+    """, {"a": accession, "p": population_code}))
+
+
+def database_problems(raws):
+    """Comprueba contra la base (solo lectura) los ``db_checks`` de cada pregunta."""
+
+    checks = {
+        "present_ids": (identifier_exists, True, "no existe en la base"),
+        "absent_ids": (identifier_exists, False, "sí existe en la base"),
+        "absent_genes": (gene_exists, False, "el gen sí está en la base"),
+        "no_gene": (gene_has_symbol, False, "sí tiene gen anotado"),
+        "no_annotations": (has_annotations, False, "sí tiene anotaciones"),
+    }
+    problems = []
+    for raw in raws:
+        db_checks = raw.get("db_checks") or {}
+        for key, (function, wanted, message) in checks.items():
+            for value in db_checks.get(key, []):
+                if function(value.upper() if key == "absent_genes" else value) != wanted:
+                    problems.append(f"{raw['id']}: {value} {message}")
+        for key, wanted in (("frequency_present", True), ("frequency_absent", False)):
+            for accession, code in db_checks.get(key, []):
+                if has_frequency(accession, code) != wanted:
+                    state = "no tiene" if wanted else "sí tiene"
+                    problems.append(f"{raw['id']}: {accession} {state} frecuencia en {code}")
+    return problems
+
+
+def build_set(name, rng):
+    """Ítems del conjunto ``name`` (ver QUERY_SETS)."""
+
+    _, generated, manual_file = QUERY_SETS[name]
+    items = build_items(rng) if generated else []
+    if manual_file:
+        raws = load_manual(manual_file)
+        problems = validate_items(raws) + database_problems(raws)
+        if problems:
+            raise SystemExit(f"{manual_file.name} no es válido:\n" + "\n".join(problems))
+        items += manual_items(raws)
+    problems = validate_items(items)
+    if problems:
+        raise SystemExit("Conjunto inválido:\n" + "\n".join(problems))
+    return items
+
+
 def main():
     parser = argparse.ArgumentParser(description="Genera las consultas de prueba de ASTRID.")
+    parser.add_argument("--set", choices=sorted(QUERY_SETS), default="preguntas-v1", dest="query_set")
     parser.add_argument("--seed", type=int, default=2026)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--output", type=Path,
+                        help="por omisión, el archivo del conjunto (ver QUERY_SETS)")
     args = parser.parse_args()
+    args.output = args.output or QUERY_SETS[args.query_set][0]
 
-    items = build_items(random.Random(args.seed))
+    items = build_set(args.query_set, random.Random(args.seed))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as output:
         for entry in items:
@@ -444,9 +684,10 @@ def main():
         counts[entry["category"]] = counts.get(entry["category"], 0) + 1
     print(f"{len(items)} consultas en {args.output}")
     for category, name in CATEGORIES.items():
-        print(f"  {category} {name}: {counts.get(category, 0)}")
-    abstain = sum(entry["expected_behavior"] == "abstain" for entry in items)
-    print(f"  Conducta esperada: {len(items) - abstain} responder, {abstain} abstenerse")
+        if counts.get(category):
+            print(f"  {category} {name}: {counts[category]}")
+    behaviors = {b: sum(entry["expected_behavior"] == b for entry in items) for b in BEHAVIORS}
+    print("  Conducta esperada: " + ", ".join(f"{n} {b}" for b, n in behaviors.items() if n))
 
 
 if __name__ == "__main__":
