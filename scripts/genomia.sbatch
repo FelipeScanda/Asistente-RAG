@@ -107,7 +107,15 @@ ollama_backend() {
     backends=$(sed -nE 's/.*load_backend: loaded ([^ ]+) backend.*/\1/p' "$OLLAMA_LOG" \
         | sort -u | paste -sd ',' - | sed 's/,/, /g')
     timeouts=$(grep -c "GPU discovery watchdog timed out" "$OLLAMA_LOG" || true)
+    # Ollama descarta CUDA si el driver NVIDIA es más antiguo de lo que exige
+    # su versión para esa tarjeta (pasa con la P40: driver 560, exige 570).
+    old_driver=$(sed -nE 's/.*msg="NVIDIA driver too old" device="([^"]*)".* driver=([^ ]+) required_driver="([^"]*)".*/\1: driver \2, se requiere \3/p' \
+        "$OLLAMA_LOG" | sort -u | paste -sd ';' - | sed 's/;/; /g')
     echo "  Backend: ${devices:-sin GPU detectada} · librerías cargadas: ${backends:-no registradas}"
+    if [[ -n "$old_driver" ]]; then
+        echo "  AVISO: Ollama no usa CUDA porque el driver NVIDIA es muy antiguo ($old_driver)."
+        echo "         Hay que actualizar el driver del nodo o usar una versión de Ollama que lo admita."
+    fi
     if [[ "${timeouts:-0}" -gt 0 ]]; then
         echo "  AVISO: la detección de GPU se pasó de tiempo ($timeouts intentos): nodo cargado o arranque lento."
     fi

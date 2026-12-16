@@ -243,9 +243,13 @@ tokens de 2.304 a 1.224 MiB.
 confirmadas en el log de Ollama) escribe a 21,2 tokens/s y tarda 17,4 s de
 media, igual que `cluster-p40-2026-12-10` con los valores por omisión. La
 calidad se mantiene (CR 100 %, CF 95,3 %, RA y F1 de abstención 100 %).
-`q8_0` solo ahorra memoria (caché KV de 2.304 a 1.224 MiB), que en la P40 no
-es el límite: lo lento es escribir la respuesta. Por eso se mantienen los
-valores por omisión (variables sin definir en `.env`).
+`q8_0` solo ahorra memoria (caché KV de 2.304 a 1.224 MiB). Por eso se
+mantienen los valores por omisión (variables sin definir en `.env`).
+
+**Corrección (2026-12-16):** las dos corridas usaron **Vulkan**, no CUDA (ver
+"Elegir la GPU del clúster"). El resultado vale para la P40 tal como la usa
+Ollama hoy, pero no dice si flash attention o `q8_0` acelerarían la P40 con
+CUDA. La calidad no depende del backend.
 
 `run_queries` guarda las variables en `run.json` (`ollama_server`), y
 `report speed` compara ejecuciones sobre las mismas preguntas: latencia,
@@ -276,7 +280,20 @@ Con `BASE_PRUEBA_DIR` hay que enviar un trabajo a la vez: la base de prueba
 está en el disco compartido y la usa un solo servidor PostgreSQL.
 
 Al terminar, el trabajo muestra el **backend** con que Ollama usó la GPU
-(línea `Backend:` del resumen). Debe ser CUDA. Si la detección de CUDA se
+(línea `Backend:` del resumen). Debe ser CUDA.
+
+**La P40 corre con Vulkan.** Ollama 0.40.11 exige un driver NVIDIA 570 o más
+nuevo para la P40 (compute 6.1), y el nodo `wuruwe` tiene el 560; el log de
+Ollama lo dice (`NVIDIA driver too old ... driver=560 required_driver="570 or
+newer"`) y Ollama cae a Vulkan. Pasó en **todos** los trabajos en la P40, desde
+el 2026-12-09, incluida la referencia `cluster-p40-2026-12-10`: sus tiempos y
+tokens/s miden la P40 con Vulkan, no con CUDA. Los juicios de calidad siguen
+valiendo. Desde el 2026-12-16 el resumen del trabajo muestra esta causa. Para
+usar CUDA hay que actualizar el driver del nodo (administradores del clúster)
+o encontrar una versión de Ollama que admita el driver 560 con la P40 (sin
+verificar).
+
+En otros nodos, si la detección de CUDA se
 pasa de tiempo, por ejemplo con el nodo cargado, Ollama cae a Vulkan, que en
 NVIDIA es mucho más lento, y el resumen lo avisa. Esa corrida no sirve para
 medir la velocidad de la tarjeta. Pasó en la A100 el 2026-12-13: carga del
@@ -298,8 +315,8 @@ pregunta.
 | qwen3:8b · V100S (`cluster-v100s-2026-12-12`) | 100 % | 95,4 % | 100 % | 100 % | 3,2 % | 8,4 s / 7,7 s | 39,1 tokens/s |
 | qwen3.5:4b · V100S (`cluster-v100s-qwen35-4b-2026-12-12`) | 95,0 % | 91,0 % | 92,5 % | 91,2 % | 17,2 % | 8,8 s / 7,4 s | 35,5 tokens/s |
 
-Con qwen3:8b la V100S escribe un 84 % más rápido y la latencia baja a la
-mitad, con la misma calidad (la diferencia de CF está dentro de la variación
+Con qwen3:8b la V100S (CUDA) escribe un 84 % más rápido que la P40 con Vulkan
+y la latencia baja a la mitad, con la misma calidad (la diferencia de CF está dentro de la variación
 entre corridas). qwen3.5:4b vuelve a fallar la abstención, igual que en la
 P40. qwen3:30b cabe entero en la V100S (18,8 GiB) y escribe a 60,7 tokens/s,
 pero sigue dejando su razonamiento con `</think>` en la respuesta y tardó
@@ -435,12 +452,14 @@ las pruebas: [`docs/API.md`](docs/API.md).
    su log el túnel SSH para llegar a ella desde otro computador:
 
    ```bash
-   sbatch --time=08:00:00 --export=ALL,OLLAMA_NUM_PARALLEL=2,BASE_PRUEBA_DIR=$HOME/genomia-prueba \
+   sbatch --time=08:00:00 --gres=gpu:V100S-PCIE-32GB:1 \
+       --export=ALL,OLLAMA_NUM_PARALLEL=2,BASE_PRUEBA_DIR=$HOME/genomia-prueba \
        scripts/genomia.sbatch python api.py
    ```
 
-   `OLLAMA_NUM_PARALLEL=2` es lo recomendado en la P40 según la prueba de
-   carga (abajo): atiende 2 preguntas a la vez.
+   En la V100S, `OLLAMA_NUM_PARALLEL=2` (2 preguntas a la vez) conviene con
+   pocos usuarios simultáneos y 4 con 4 o más, según la prueba de carga
+   (abajo). La P40 hoy corre con Vulkan y no tiene recomendación.
 
    La API sigue escuchando solo en `127.0.0.1` del nodo. Cómo llegará la
    plataforma GenomIA (puertos, límite de tiempo de Slurm) está por acordar.
@@ -477,14 +496,18 @@ Resultados en `evaluation/load/<run-id>/` (`run.json`, `requests.jsonl`,
 `evaluation/load/` no se versiona; las pruebas de referencia se agregan con
 `git add -f`, como las corridas de evaluación.
 
-**Resultado en la P40 (2026-12-16, `carga-p40-par{1,2,4}-2026-12-16`):** se
-recomienda `OLLAMA_NUM_PARALLEL=2`. Con 4 usuarios a la vez, la respuesta
-completa tarda 42 s de mediana (56 s de uno en uno, 57 s con 4 en paralelo) y
-la GPU escribe 19,7 tok/s en total (14,1 de uno en uno; 4 en paralelo no
-suman más). Con 1 y 2 en paralelo, las respuestas con el mismo contexto son
-idénticas a `cluster-p40-2026-12-10`; con 4 en paralelo cambian 5 de 8. Tabla
-completa y precauciones en `docs/API.md`, "Prueba de carga en la P40". Falta
-la V100S.
+**Resultado en la V100S (2026-12-16, `carga-v100s-par{1,2,4}-2026-12-16`,
+CUDA):** con 4 usuarios a la vez, la respuesta completa tarda 23 s de mediana
+y 39 s de máximo de uno en uno, 17 / 25 s con 2 en paralelo y 20 / 21 s con 4
+(sin cola). Con 2 usuarios, 2 en paralelo es lo mejor (13 / 14 s) y 4 en
+paralelo es peor (19 / 22 s). Conviene 2 con pocos usuarios simultáneos y 4
+con 4 o más. Con CUDA el texto puede cambiar aun de uno en uno, así que la
+configuración elegida debe pasar por la evaluación completa. Tabla y
+precauciones en `docs/API.md`.
+
+La prueba en la P40 (`carga-p40-par{1,2,4}-2026-12-16`) corrió con **Vulkan**
+(driver antiguo, ver "Elegir la GPU del clúster") y no sirve para elegir el
+número de preguntas a la vez en esa tarjeta.
 
 ## Pruebas
 

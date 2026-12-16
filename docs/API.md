@@ -46,7 +46,7 @@ configurado y la base GenomIA (`/v1/health` indica si están disponibles).
 |---|---|---|
 | `GENOMIA_API_KEY` | — (obligatoria) | Clave que deben enviar los clientes |
 | `GENOMIA_API_HOST` / `GENOMIA_API_PORT` | `127.0.0.1` / `8000` | Dónde escucha |
-| `GENOMIA_MAX_CONCURRENT` | `1` | Preguntas procesadas a la vez (igual a `OLLAMA_NUM_PARALLEL`; en la P40 se recomienda 2) |
+| `GENOMIA_MAX_CONCURRENT` | `1` | Preguntas procesadas a la vez (igual a `OLLAMA_NUM_PARALLEL`; en la V100S, 2 o 4: ver la prueba de carga) |
 | `GENOMIA_MAX_QUEUE` | `8` | Preguntas que pueden esperar turno |
 | `GENOMIA_SESSION_TTL_MINUTES` | `30` | Caducidad de una conversación sin uso |
 | `GENOMIA_MAX_SESSIONS` | `100` | Conversaciones abiertas a la vez |
@@ -126,10 +126,10 @@ Si el cliente cierra la conexión a mitad de una respuesta, la API detiene la
 generación (libera la GPU) y la pregunta no queda en el historial de la
 conversación.
 
-Las respuestas pueden tardar: en la Tesla P40 la mediana medida es 15,3 s
-(hasta el primer texto se estiman ~6 s, a partir de los tiempos de la
-evaluación; falta medirlo con streaming), y en el Mac una pregunta con PubMed
-puede pasar de un minuto. Conviene usar un timeout de lectura de varios minutos.
+Las respuestas pueden tardar: en la V100S, con un usuario, el primer texto
+llega a los ~4 s y la respuesta completa a los ~12 s (medido con streaming);
+en la Tesla P40, que hoy corre con Vulkan y no con CUDA, la mediana es 15,3 s;
+en el Mac una pregunta con PubMed puede pasar de un minuto. Conviene usar un timeout de lectura de varios minutos.
 
 ## Ejemplos
 
@@ -192,68 +192,87 @@ GPU (ver `README.md`, "API en el clúster"). La API escucha solo en
 `127.0.0.1` del nodo, en un puerto propio del usuario; por ahora se llega a
 ella con un túnel SSH, que el trabajo muestra en su log.
 
-**Recomendado en la P40: 2 preguntas a la vez**
-(`--export=ALL,OLLAMA_NUM_PARALLEL=2`; `genomia.sbatch` usa el mismo valor
-como `GENOMIA_MAX_CONCURRENT`). Ver la prueba de carga más abajo.
+**Número de preguntas a la vez:** en la V100S, `OLLAMA_NUM_PARALLEL=2` si
+se esperan pocos usuarios simultáneos y 4 si suelen ser 4 o más (ver la
+prueba de carga). `genomia.sbatch` usa el mismo valor como
+`GENOMIA_MAX_CONCURRENT`. Para la P40 no hay recomendación: Ollama la usa con
+Vulkan (ver abajo).
 
-### Prueba de carga en la P40 (2026-12-16)
+### Prueba de carga en la V100S (2026-12-16)
 
-`scripts/load_test.py` en `wuruwe` (Tesla P40), qwen3:8b, valores por
-omisión de Ollama salvo `OLLAMA_NUM_PARALLEL`, preguntas A-001, B-001, C-001 y
-D-001, 2 rondas por nivel. Pruebas `carga-p40-par{1,2,4}-2026-12-16`. Todo
-medido:
+`scripts/load_test.py` en el nodo `v100` (Tesla V100S, **CUDA** según el log
+de Ollama), qwen3:8b, valores por omisión de Ollama salvo
+`OLLAMA_NUM_PARALLEL`, preguntas A-001, B-001, C-001 y D-001, 2 rondas por
+nivel. Pruebas `carga-v100s-par{1,2,4}-2026-12-16`. Todo medido:
 
 | En paralelo | Usuarios | Primer texto mediana / máx. | Total mediana / máx. | Cola máx. | tok/s por usuario | tok/s total | Memoria GPU |
 |---|---|---|---|---|---|---|---|
-| 1 | 1 | 11,0 / 11,9 s | 26,1 / 27,1 s | 0 s | 18,0 | 12,8 | 7,2 GB |
-| 1 | 2 | 14,7 / 34,7 s | 30,8 / 49,4 s | 25,5 s | 17,6 | 13,9 | |
-| 1 | 4 | 43,7 / 70,1 s | 55,7 / 85,7 s | 63,1 s | 17,5 | 14,1 | |
-| 2 | 1 | 9,3 / 9,8 s | 24,4 / 25,1 s | 0 s | 18,0 | 13,7 | 9,6 GB |
-| 2 | 2 | 13,6 / 16,5 s | 32,6 / 34,3 s | 0 s | 13,9 | 17,8 | |
-| 2 | 4 | 22,2 / 44,1 s | 41,9 / 61,7 s | 32,4 s | 13,1 | 19,7 | |
-| 4 | 1 | 9,4 / 10,1 s | 25,6 / 26,2 s | 0 s | 17,1 | 13,1 | 14,4 GB |
-| 4 | 2 | 14,4 / 18,0 s | 43,8 / 50,3 s | 0 s | 8,3 | 13,6 | |
-| 4 | 4 | 20,8 / 29,7 s | 57,4 / 65,4 s | 0 s | 7,7 | 19,7 | |
+| 1 | 1 | 4,2 / 4,4 s | 12,2 / 13,0 s | 0 s | 37,0 | 27,9 | 7,7 GB |
+| 1 | 2 | 7,1 / 16,1 s | 14,5 / 23,6 s | 11,9 s | 37,2 | 31,3 | |
+| 1 | 4 | 17,5 / 31,7 s | 23,3 / 38,8 s | 29,7 s | 39,6 | 32,5 | |
+| 2 | 1 | 3,3 / 4,0 s | 10,8 / 12,3 s | 0 s | 38,9 | 31,4 | 10,0 GB |
+| 2 | 2 | 4,6 / 6,0 s | 12,7 / 14,2 s | 0 s | 32,6 | 48,0 | |
+| 2 | 4 | 10,7 / 17,4 s | 16,8 / 25,0 s | 13,3 s | 34,9 | 49,0 | |
+| 4 | 1 | 4,1 / 4,5 s | 12,2 / 12,3 s | 0 s | 35,9 | 28,2 | 14,9 GB |
+| 4 | 2 | 5,9 / 6,9 s | 18,9 / 22,1 s | 0 s | 19,2 | 31,7 | |
+| 4 | 4 | 7,9 / 10,2 s | 19,6 / 21,2 s | 0 s | 21,8 | 59,2 | |
 
 "tok/s total" es lo que escriben todos los usuarios juntos dividido por el
 tiempo de pared del nivel (incluye herramientas y lectura del contexto).
 
-- **De uno en uno no escala:** con 4 usuarios, el último espera hasta 63 s en
-  la cola y recibe la respuesta completa a los 86 s.
-- **2 en paralelo** producen un 40 % más de texto en total (19,7 frente a
-  14,1 tok/s); cada respuesta se escribe más lento (13 frente a 18 tok/s).
-  Con 4 usuarios, la respuesta completa baja a 42 s de mediana (56 s de uno
-  en uno) y a 62 s de máximo (86 s).
-- **4 en paralelo** no producen más que 2 (19,7 tok/s): reparten la misma
-  capacidad entre más preguntas (~8 tok/s cada una). Nadie espera en la cola
-  y el primer texto llega antes (máximo de 30 s frente a 44 s), pero la
-  respuesta completa tarda más (57 s de mediana). Con 2 usuarios es peor que
-  2 en paralelo (8,3 frente a 13,9 tok/s por usuario); la causa no se
-  investigó.
-- **Texto:** con 1 y 2 en paralelo, toda respuesta con el mismo contexto que
-  `cluster-p40-2026-12-10` fue idéntica a ella. Con 4 en paralelo, 5 de las
-  8 respuestas del nivel de 4 usuarios cambiaron con el mismo contexto
-  (generar varias a la vez cambia levemente los cálculos). Una revisión
-  rápida de las dos que más cambiaron (B-001, A-001) no encontró nada sin
-  respaldo; no se juzgaron con ASTRID.
-- **Decisión:** 2 en paralelo en la P40: la misma capacidad que 4, respuestas
-  completas más rápidas y el mismo texto que la referencia. 4 en paralelo
-  solo convendría si se esperan muchos usuarios a la vez y pesa más que el
-  texto empiece antes.
+- **De uno en uno**, con 4 usuarios el último espera hasta 30 s en la cola y
+  recibe la respuesta completa a los 39 s.
+- **2 en paralelo** es lo mejor con 1 o 2 usuarios (respuesta completa en
+  13 / 14 s con 2 usuarios) y sigue bien con 4 (17 / 25 s, 49 tok/s en total).
+- **4 en paralelo** es lo mejor con 4 usuarios: nadie espera, el primer texto
+  llega antes de 11 s y la respuesta completa antes de 22 s (59 tok/s en
+  total). Con 2 usuarios, en cambio, es peor que 2 en paralelo (19 frente a
+  33 tok/s por usuario). Lo mismo se vio en la P40, así que no depende de
+  Vulkan; la causa no se investigó.
+- **Recomendación:** 2 en paralelo si se esperan pocos usuarios a la vez; 4
+  si suelen ser 4 o más. Depende de cuántos usuarios simultáneos tendrá
+  GenomIA, que está por acordar.
+- **Texto:** con CUDA, la misma pregunta con el mismo contexto puede dar otro
+  texto **incluso de uno en uno**: en 1 en paralelo, D-001 cambió respecto a
+  `cluster-v100s-2026-12-12` en sus 3 repeticiones; en total cambiaron 3, 5 y
+  4 respuestas con el mismo contexto (1, 2 y 4 en paralelo). Se supone, sin
+  verificar, que el resultado depende de lo que Ollama tiene guardado de la
+  pregunta anterior. Comparar textos no sirve, entonces, para elegir el
+  nivel: si se adopta 2 o 4 en paralelo, hay que correr la evaluación de 93
+  preguntas con esa configuración y juzgar las respuestas que cambien.
 
-Precauciones: la muestra es chica (4 preguntas, 42 respuestas) y diferencias
-de pocos segundos pueden ser ruido. Con un usuario, la escritura fue de
-17–18 tok/s, frente a 21 tok/s en la evaluación en la misma P40 (no se
-verificó si había otro trabajo en el nodo). En los tres trabajos, la primera
-A-001 medida, justo después del calentamiento con la misma pregunta, eligió
-otros argumentos (`limite`); se supone, sin verificar, que Ollama reutiliza el
-cálculo guardado de un prompt idéntico y eso altera levemente el resultado.
+La muestra es chica (4 preguntas, 42 respuestas por prueba): diferencias de
+pocos segundos pueden ser ruido.
+
+### La P40 corre con Vulkan, no con CUDA
+
+El log de Ollama de todos los trabajos en la P40 dice `NVIDIA driver too old
+... driver=560 required_driver="570 or newer"`: Ollama 0.40.11 exige un
+driver NVIDIA 570 o más nuevo para la P40 (compute 6.1), y el nodo `wuruwe`
+tiene el 560. Ollama cae entonces a Vulkan, más lento en NVIDIA. Pasó en
+**todos** los trabajos en la P40 (desde el 2026-12-09), incluida la corrida de
+referencia `cluster-p40-2026-12-10`; `genomia.sbatch` lo avisa desde el
+2026-12-13 y, desde el 2026-12-16, muestra esta causa.
+
+La prueba de carga en la P40 (2026-12-16, `carga-p40-par{1,2,4}-2026-12-16`)
+mide entonces Vulkan, no la tarjeta con CUDA, y **no sirve para elegir el
+número de preguntas a la vez en la P40**. Medido con Vulkan y 4 usuarios: de
+uno en uno, respuesta completa en 56 s de mediana y 86 s de máximo; 2 en
+paralelo, 42 / 62 s y 19,7 tok/s en total (14,1 de uno en uno); 4 en
+paralelo, 57 / 65 s, el mismo total que 2. Con 1 y 2 en paralelo, igual
+contexto dio el mismo texto que la referencia; con 4, cambiaron 5 de 8.
+
+Para usar CUDA en la P40 hay que actualizar el driver del nodo (gestión con
+los administradores del clúster) o encontrar una versión de Ollama que admita
+el driver 560 con la P40 (sin verificar).
 
 ## Pendiente
 
 - Definir cómo llega la plataforma al nodo del clúster (puertos, límite de
   tiempo de los trabajos de Slurm, servidor permanente).
-- Repetir la prueba de carga en la V100S, que escribe casi el doble de
-  rápido: el número de preguntas a la vez podría ser otro.
+- Elegir 2 o 4 preguntas a la vez según los usuarios simultáneos esperados y
+  evaluar las 93 preguntas con esa configuración.
+- La P40 usa Vulkan (driver antiguo): sin CUDA, sus medidas de velocidad no
+  representan la tarjeta.
 - La base de prueba tiene frecuencias chilenas **sintéticas** (`SYN_CHL_*`);
   la base oficial aún no está en producción.

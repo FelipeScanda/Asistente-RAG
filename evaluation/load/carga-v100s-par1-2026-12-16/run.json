@@ -1,0 +1,29 @@
+{
+  "run_id": "carga-v100s-par1-2026-12-16",
+  "started_at": "2026-12-16T18:08:13.539443+00:00",
+  "git_commit": "bf75899",
+  "host": "v100",
+  "gpu": "Tesla V100S-PCIE-32GB",
+  "llm_model": "qwen3:8b",
+  "prompt_version": "16072cd5a706",
+  "ollama_num_ctx": 16384,
+  "ollama_server": {
+    "OLLAMA_NUM_PARALLEL": "1",
+    "OLLAMA_FLASH_ATTENTION": null,
+    "OLLAMA_KV_CACHE_TYPE": null
+  },
+  "api_max_concurrent": 1,
+  "api_max_queue": 8,
+  "levels": [
+    1,
+    2,
+    4
+  ],
+  "rounds": 2,
+  "questions": [
+    "A-001",
+    "B-001",
+    "C-001",
+    "D-001"
+  ]
+}
