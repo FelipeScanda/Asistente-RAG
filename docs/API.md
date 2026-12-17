@@ -90,7 +90,13 @@ cada ~15 s sin eventos) son comentarios y se ignoran.
 | `done` | La respuesta completa (tabla anterior) | **Reemplazar** el texto provisional por `answer` y mostrar `notices` |
 | `error` | `message` | Mostrar el error; la conversación queda como antes de la pregunta |
 
-El texto provisional siempre es el comienzo de `answer`. Le falta, como mucho,
+Un `reset` también llega cuando el asistente escribió una respuesta sin
+consultar herramientas y la comprobación interna la descarta: o la escribe
+de nuevo con evidencias, o la reemplaza por una respuesta fija (consejo
+médico personal, o una pregunta de genómica sin evidencia). En el segundo
+caso no llegan más `delta`: la respuesta fija llega en `done`.
+
+Salvo después de un `reset`, el texto provisional es el comienzo de `answer`. Le falta, como mucho,
 la última palabra, que el filtro retiene por si está incompleta, y las
 referencias, que llegan con `done`. Por eso, al reemplazarlo no se nota un salto.
 

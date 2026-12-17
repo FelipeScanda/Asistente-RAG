@@ -1,0 +1,33 @@
+{
+  "run_id": "pdev-base-2026-12-16",
+  "started_at": "2026-12-16T21:39:54.744327+00:00",
+  "git": {
+    "commit": "bba07ee8992240c866d670bb7bd4c89138d65dca",
+    "dirty": true
+  },
+  "queries_file": "evaluation/preguntas_dev.jsonl",
+  "queries_sha256": "c1a72bde868d12376d956b3e052f11541e135fa3288f36fafcb9dadb343c54a5",
+  "llm_model": "qwen3:8b",
+  "extraction_model": "qwen3:8b",
+  "llm_reasoning": false,
+  "ollama_num_ctx": 16384,
+  "ollama_server": {
+    "OLLAMA_FLASH_ATTENTION": null,
+    "OLLAMA_KV_CACHE_TYPE": null
+  },
+  "max_tool_calls": 3,
+  "max_tool_rounds": 2,
+  "max_evidence_chars": 2000,
+  "max_turn_evidence_chars": 8000,
+  "prompt_version": "16072cd5a706",
+  "tools": [
+    "buscar_estructuradamente",
+    "consultar_frecuencia_poblacional",
+    "comparar_frecuencias",
+    "resumir_gen",
+    "listar_poblaciones",
+    "consultar_release",
+    "definir_termino_variante",
+    "buscar_en_internet"
+  ]
+}

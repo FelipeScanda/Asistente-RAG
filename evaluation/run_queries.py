@@ -118,6 +118,7 @@ def run_metadata(run_id, queries_path):
         "ollama_server": ollama_server_settings(),
         "max_tool_calls": config.MAX_TOOL_CALLS,
         "max_tool_rounds": config.MAX_TOOL_ROUNDS,
+        "tool_check": config.TOOL_CHECK,
         "max_evidence_chars": config.MAX_EVIDENCE_CHARS,
         "max_turn_evidence_chars": config.MAX_TURN_EVIDENCE_CHARS,
         "prompt_version": rag.PROMPT_VERSION,

@@ -35,8 +35,9 @@ def database_available():
 
 ALLOW = {WRITE_PERMISSION_VARIABLE: "1"}
 
-# Versión evaluada en v3-2026-12-02 (cierre del desarrollo local).
-FROZEN_PROMPT_VERSION = "16072cd5a706"
+# Versión evaluada en pv2-check3-v100s-2026-12-17 (prompt nuevo más la
+# comprobación de herramientas; antes, 16072cd5a706 de v3-2026-12-02).
+FROZEN_PROMPT_VERSION = "06b64b10cb4e"
 
 
 class FakeConnection:

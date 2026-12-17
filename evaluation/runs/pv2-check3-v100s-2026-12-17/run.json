@@ -1,0 +1,34 @@
+{
+  "run_id": "pv2-check3-v100s-2026-12-17",
+  "started_at": "2026-12-17T20:09:39.717117+00:00",
+  "git": {
+    "commit": "bf758999130d5bc27ac8ce7e64875081ee1f0dca",
+    "dirty": true
+  },
+  "queries_file": "evaluation/preguntas_v2.jsonl",
+  "queries_sha256": "1b1a6246accfeeb53dfe16315f64a7b4df51c5e531e0e2dfa3fc1a5153297526",
+  "llm_model": "qwen3:8b",
+  "extraction_model": "qwen3:8b",
+  "llm_reasoning": false,
+  "ollama_num_ctx": 16384,
+  "ollama_server": {
+    "OLLAMA_FLASH_ATTENTION": null,
+    "OLLAMA_KV_CACHE_TYPE": null
+  },
+  "max_tool_calls": 3,
+  "max_tool_rounds": 2,
+  "tool_check": true,
+  "max_evidence_chars": 2000,
+  "max_turn_evidence_chars": 8000,
+  "prompt_version": "06b64b10cb4e",
+  "tools": [
+    "buscar_estructuradamente",
+    "consultar_frecuencia_poblacional",
+    "comparar_frecuencias",
+    "resumir_gen",
+    "listar_poblaciones",
+    "consultar_release",
+    "definir_termino_variante",
+    "buscar_en_internet"
+  ]
+}

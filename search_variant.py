@@ -241,6 +241,28 @@ def identifier_only(filters):
     return None
 
 
+# Filtros que ubican variantes por sí solos (sin ellos, quitar la condición
+# devolvería variantes cualesquiera).
+LOCATING_KEYS = ("gene", "chromosome")
+
+
+def without_condition(filters):
+    """Filtros sin la condición, o None si no aplica relajarlos.
+
+    En la evaluación (B-001 de ``pv2-prompt3`` y ``pv2-check``), a "¿qué
+    variantes patogénicas del gen HBB hay?" el modelo agregó por su cuenta
+    ``condicion=beta-thalassemia``; sin resultados, respondió que no había
+    variantes patogénicas de HBB. Solo se relaja si queda un gen o un
+    cromosoma: con solo una significancia ("drug-response" + "diabetes"),
+    quitar la condición mostraría variantes no relacionadas.
+    """
+
+    if "condition" not in (filters or {}):
+        return None
+    kept = {key: value for key, value in filters.items() if key != "condition"}
+    return kept if any(key in kept for key in LOCATING_KEYS) else None
+
+
 CONDITION_STOPWORDS = {
     "a", "an", "and", "by", "due", "for", "in", "of", "on", "or", "the", "to", "with",
     "con", "de", "del", "el", "en", "la", "las", "los", "por", "y",

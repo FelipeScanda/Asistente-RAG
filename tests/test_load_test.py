@@ -66,7 +66,7 @@ class LoadTestRunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(load_test, "OUTPUT_ROOT", Path(directory)), \
                 mock.patch.object(rag, "TURN_LOG_PATH", rag.TURN_LOG_PATH), \
-                mock.patch.object(rag, "LLM_WITH_TOOLS", fake), \
+                mock.patch.object(rag, "LLM", fake), mock.patch.object(rag, "LLM_WITH_TOOLS", fake), \
                 mock.patch.object(rag, "logger"), mock.patch.object(api, "logger"):
             summary = load_test.run_load_test(
                 "prueba", load_test.load_questions("A-001,C-001"), levels=[1, 2], rounds=1,

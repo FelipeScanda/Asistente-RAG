@@ -126,6 +126,10 @@ class LiveServerTestCase(unittest.TestCase):
         patcher = mock.patch.object(rag, "LLM_WITH_TOOLS", fake)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # La clasificación de check_missing_tools usa el LLM sin herramientas.
+        plain = mock.patch.object(rag, "LLM", fake)
+        plain.start()
+        self.addCleanup(plain.stop)
         return fake
 
     def wait_for(self, condition, seconds=5):

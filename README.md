@@ -47,7 +47,35 @@ desconectada por ahora; se retomará más adelante.
 
 1. El LLM decide qué herramientas usar (hasta `GENOMIA_MAX_TOOL_CALLS`, en
    hasta `GENOMIA_MAX_TOOL_ROUNDS` rondas). Las llamadas repetidas no se
-   ejecutan dos veces.
+   ejecutan dos veces. Dos correcciones en código (`rag.py`):
+   - **Comprobación de herramientas** (`check_missing_tools`,
+     `GENOMIA_TOOL_CHECK=1` por omisión, `0` la desactiva): si la primera
+     ronda responde sin herramientas, el modelo clasifica la pregunta con un
+     prompt corto, sin herramientas y con a lo más el mensaje anterior del
+     usuario (`TOOL_CHECK_PROMPT`: MEDICO, GENOMICA, VAGO u OTRO; ~0,5 s).
+     - VAGO u OTRO, o una respuesta que cita evidencias válidas (una pregunta
+       de seguimiento respondida con las de turnos anteriores): se conserva.
+     - MEDICO (consejo o predicción sobre la salud del usuario o de un
+       familiar): se reemplaza por la respuesta fija `MEDICAL_ANSWER`.
+     - GENOMICA: se le pide que llame una herramienta (`TOOL_RETRY_PROMPT`).
+       Si lo hace, el turno sigue con las herramientas; si no, la respuesta
+       se reemplaza por `NO_EVIDENCE_ANSWER` ("no respondo de memoria").
+
+     La respuesta descartada queda en `discarded_answer`; el resultado, en
+     `tool_check` (`otro`, `vago`, `genomica`, `medico`, `tools` o
+     `sin_evidencia`; `tool_check_kept` si se conservó por citar evidencias)
+     y las llamadas en `llm_calls` con `kind`. Los mensajes y las respuestas
+     fijas forman parte de `PROMPT_VERSION`.
+   - **Redirección** (`redirect_tool_call`): `definir_termino_variante` con
+     un rsID o HGVS ("que es rs6025") se ejecuta como
+     `buscar_estructuradamente` con ese identificador (`redirected_from` en
+     el registro).
+   - **Condición agregada sin resultados** (`without_condition`): si
+     `buscar_estructuradamente` no encuentra nada con una condición junto a
+     un gen o cromosoma (el modelo agregó `condicion=beta-thalassemia` a "¿qué
+     variantes patogénicas de HBB hay?"), repite la búsqueda sin la condición
+     y una nota le pide al modelo usar esas variantes solo si el usuario no
+     nombró la enfermedad. Con solo una significancia no se relaja.
 2. `evidence.py` convierte cada resultado en una evidencia numerada `[n]`
    (texto con campos etiquetados, cita y clave para deduplicar) y limita el
    texto que llega al LLM. Una variante multialélica se presenta como un solo
@@ -214,7 +242,7 @@ locales:
 | Conjunto | Archivo (generado) | Fuente | Preguntas | Uso |
 |---|---|---|---|---|
 | `preguntas-v1` | `evaluation/queries.jsonl` | plantillas + `manual_queries.json` | 93 (A–H) | evaluación hasta el prompt `16072cd5a706` |
-| `preguntas-v2` | `evaluation/preguntas_v2.jsonl` | las 93 de `preguntas-v1` + `preguntas_v2_manual.json` | 177 (A–M) | evaluación del próximo prompt |
+| `preguntas-v2` | `evaluation/preguntas_v2.jsonl` | las 93 de `preguntas-v1` + `preguntas_v2_manual.json` | 177 (A–M) | evaluación desde el prompt `06b64b10cb4e` |
 | `preguntas-dev` | `evaluation/preguntas_dev.jsonl` | `preguntas_dev_manual.json` | 54 (I–M) | **solo** para desarrollar el prompt |
 
 Los conjuntos se llaman `preguntas-...` para no confundirlos con los nombres
@@ -423,9 +451,14 @@ A100 no siempre están libres: el asistente no debe depender de ellas.
 
 ### Prompt congelado
 
-El prompt del sistema evaluado al cierre del desarrollo local
-(`v3-2026-12-02`: CR 100 %, CF 95,2 %, RA 100 %) es la versión
-`16072cd5a706`. `tests/test_migration.py` falla si el prompt cambia: cualquier
+El prompt vigente es la versión `06b64b10cb4e`: el prompt del sistema más
+los mensajes y respuestas fijas de la comprobación de herramientas
+(`PROMPT_VERSION` los incluye si `GENOMIA_TOOL_CHECK` está activa). Se evaluó
+en `pv2-check3-v100s-2026-12-17` (V100S): en las 93 preguntas de
+`preguntas-v1`, CR 97,5 %, CF 95,1 %, RA 100 % y F1 de abstención 100 %; en
+las 84 nuevas, CR 77,1 %, CF 73,5 %, RA 89,3 %. La versión anterior,
+`16072cd5a706` (`v3-2026-12-02`: CR 100 %, CF 95,2 %, RA 100 %), sigue en la
+historia de git. `tests/test_migration.py` falla si el prompt cambia: cualquier
 cambio debe justificarse, volver a evaluarse completo y actualizar
 `FROZEN_PROMPT_VERSION`. No se ajusta el prompt con las preguntas de la
 evaluación final, para no sobreajustarlo a ellas.

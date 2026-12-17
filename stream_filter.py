@@ -161,8 +161,8 @@ def public_events(events, leak_check=None):
     - ``status``: herramienta en curso (``tool``, ``message``).
     - ``delta``: texto provisional ya filtrado (``text``).
     - ``reset``: el cliente debe borrar el texto provisional mostrado (el
-      modelo escribió texto y luego pidió herramientas, o empezó a revelar
-      el prompt).
+      modelo escribió texto y luego pidió herramientas, la comprobación de
+      herramientas lo reemplazó, o empezó a revelar el prompt).
     - ``done``: registro del turno (``record``); su ``answer`` es la
       respuesta oficial que reemplaza al texto provisional.
 
@@ -187,7 +187,8 @@ def public_events(events, leak_check=None):
                     yield {"type": "delta", "text": text}
 
             elif kind == "llm_end":
-                if event["tool_calls"] and text_filter.shown and not text_filter.blocked:
+                discarded = event["tool_calls"] or event.get("replaced")
+                if discarded and text_filter.shown and not text_filter.blocked:
                     yield {"type": "reset"}
 
             elif kind == "tool_start":

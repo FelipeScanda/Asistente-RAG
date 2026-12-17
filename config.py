@@ -80,6 +80,10 @@ def _get_int(name, default):
 # Agente: límites por pregunta del usuario.
 MAX_TOOL_CALLS = _get_int("GENOMIA_MAX_TOOL_CALLS", 3)
 MAX_TOOL_ROUNDS = _get_int("GENOMIA_MAX_TOOL_ROUNDS", 2)
+# Comprobación de herramientas: si el modelo responde sin consultar ninguna
+# herramienta, se le pregunta una vez si el mensaje necesitaba una (evita
+# respuestas de memoria). "0" la desactiva, para comparar.
+TOOL_CHECK = os.getenv("GENOMIA_TOOL_CHECK", "1").strip().lower() not in ("0", "false", "no")
 
 # Control de contexto: caracteres por evidencia y total de evidencias nuevas
 # que se entregan al LLM en una misma pregunta.
