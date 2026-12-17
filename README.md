@@ -11,7 +11,7 @@ usando herramientas de recuperación:
 | `resumir_gen` | `catalog.py` | Conteos agregados de las variantes de un gen |
 | `listar_poblaciones` | `population_frequency.py` | Poblaciones, descripción, tamaño, si son internas o enmascaradas |
 | `consultar_release` | `catalog.py` | Versiones publicadas de la base |
-| `definir_termino_variante` | `sequence_ontology.py` | Definición oficial de Sequence Ontology de un tipo de variante o consecuencia (missense_variant, frameshift_variant, SNV...) |
+| `definir_termino_variante` | `sequence_ontology.py` | Definición oficial de Sequence Ontology de un tipo de variante o consecuencia (missense_variant, frameshift_variant, SNV...). Con un rsID o HGVS se ejecuta `buscar_estructuradamente` |
 | `buscar_en_internet` | `web_search.py` | Literatura de PubMed (NCBI E-utilities) |
 
 Las herramientas solo consultan tablas de información genética. No acceden a
@@ -40,8 +40,43 @@ el archivo oficial `so.obo` con `python scripts/build_so_glossary.py` y se
 versiona en git. Es una fuente oficial: a diferencia de los datos de prueba,
 sí se usa en el clúster.
 
+El glosario solo cubre tipos de variante y consecuencias (311 términos).
+Conceptos generales como alelo, ADN, GRCh38, ClinVar o "patogénica" no
+están: el modelo los busca en PubMed, que devuelve artículos que no los
+definen (en `pv2-check3-v100s-2026-12-17`, la categoría J de conceptos tiene
+CF 38,8 %). Tampoco encuentra variantes del nombre: "nonsense" lleva a
+`stop_gained`, pero "nonsense mutation" no.
+
 La búsqueda semántica (`semantic_search.py`, base antigua `rag_demo`) está
-desconectada por ahora; se retomará más adelante.
+desconectada. El plan es retomarla para el glosario de conceptos (siguiente
+sección).
+
+### Plan: glosario de conceptos con búsqueda vectorial (no implementado)
+
+Propuesto el 2026-12-17 para que las preguntas de conceptos tengan una
+definición oficial que citar:
+
+1. **Glosario versionado**, generado por un script desde fuentes oficiales
+   tomadas completas (no elegidas según las preguntas de evaluación):
+   Sequence Ontology ampliada (alelo, gen, cromosoma, exón, intrón,
+   genoma), las categorías de significancia clínica de ClinVar y un glosario
+   general (por ejemplo el del NHGRI; licencia por confirmar).
+2. **Búsqueda en tres pasos** del término que entrega el modelo: exacta o
+   por sinónimo, aproximada (guiones, "mutation", plurales) y, solo si
+   fallan, vectorial. La búsqueda vectorial no se hace sobre la pregunta
+   completa, porque con varios conceptos el vector se mezcla.
+3. **Vectores en memoria**, calculados con Ollama (`langchain-ollama`): sin
+   pgvector, sin dependencias nuevas y sin escribir en ninguna base. Se
+   comparará `nomic-embed-text` con un modelo multilingüe, porque las
+   preguntas vienen en español y los términos en inglés.
+4. **Contra coincidencias equivocadas** (una definición citada de otro
+   concepto es peor que no responder): umbral de similitud ("no encontré"
+   bajo él), varios candidatos con su nombre si hay dudas, y una medición
+   de la búsqueda sola, con pares "frase → término" escritos desde los
+   glosarios.
+5. Después, conectar la herramienta (ampliar `definir_termino_variante` o
+   crear `definir_concepto`; esto último cambia el prompt) y evaluar con
+   `preguntas-dev` y luego `preguntas-v2`.
 
 ## Flujo de una pregunta
 
