@@ -1,6 +1,7 @@
 langchain
 langchain-ollama
 langextract
+numpy
 psycopg
 requests
 fastapi

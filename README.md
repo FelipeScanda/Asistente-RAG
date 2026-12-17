@@ -47,11 +47,11 @@ definen (en `pv2-check3-v100s-2026-12-17`, la categoría J de conceptos tiene
 CF 38,8 %). Tampoco encuentra variantes del nombre: "nonsense" lleva a
 `stop_gained`, pero "nonsense mutation" no.
 
-La búsqueda semántica (`semantic_search.py`, base antigua `rag_demo`) está
-desconectada. El plan es retomarla para el glosario de conceptos (siguiente
-sección).
+La búsqueda semántica antigua (`semantic_search.py`, base `rag_demo` con
+pgvector) está desconectada y quedó reemplazada por `concept_search.py`
+(siguiente sección), que tampoco usa todavía el asistente.
 
-### Plan: glosario de conceptos con búsqueda vectorial (paso 1 hecho)
+### Plan: glosario de conceptos con búsqueda vectorial (pasos 1 y 2 hechos)
 
 Propuesto el 2026-12-17 para que las preguntas de conceptos tengan una
 definición oficial que citar:
@@ -104,19 +104,64 @@ definición oficial que citar:
    ni probablemente patogénica (NHGRI define variante patogénica y VUS), ni
    risk factor (en ClinVar solo aparece en las reglas de conversión de
    OMIM).
-2. **Búsqueda en tres pasos** del término que entrega el modelo: exacta o
-   por sinónimo, aproximada (guiones, "mutation", plurales) y, solo si
-   fallan, vectorial. La búsqueda vectorial no se hace sobre la pregunta
-   completa, porque con varios conceptos el vector se mezcla.
-3. **Vectores en memoria**, calculados con Ollama (`langchain-ollama`): sin
-   pgvector, sin dependencias nuevas y sin escribir en ninguna base. Se
-   comparará `nomic-embed-text` con un modelo multilingüe, porque las
-   preguntas vienen en español y los términos en inglés.
+2. **Búsqueda en tres pasos** (hecho el 2026-12-17: `concept_search.py`;
+   el asistente todavía no la usa). Busca el término que entregaría el
+   modelo, no la pregunta completa (con varios conceptos el vector se
+   mezcla), y se detiene en el primer paso que encuentra algo:
+   1. **Exacta**: nombre, sinónimo, id, nombre o sinónimo en español, sin
+      importar mayúsculas, acentos ni espacios/guiones ("Exón" = exon).
+   2. **Aproximada**: sin separadores ("non-sense mutation"), singular de
+      plurales en inglés y español ("alelos", "SNPs", "exones"), sin
+      artículos ("el alelo") y sin "variante"/"mutación" solo si lo
+      encontrado es un tipo de variante ("variante missense" →
+      missense_variant, pero "variantes genéticas" no lleva a Genetics).
+      Al final, errores de tipeo (difflib, similitud ≥ 0,88, términos de 6
+      o más letras: "misense").
+   3. **Vectorial**: similitud coseno entre el término y cada definición
+      del glosario (nombre, sinónimos y definición; en inglés y, si existe,
+      en español). `not_found` bajo `GENOMIA_CONCEPT_THRESHOLD` (0,70) y
+      `ambiguous` (hasta 3 candidatos) si otro concepto queda a menos de
+      `GENOMIA_CONCEPT_MARGIN` (0,03). Ambos valores son **provisionales**
+      (se calibran en el paso 3). Los términos con el mismo nombre en dos
+      fuentes (exon de SO y de NHGRI) se devuelven juntos y no cuentan como
+      duda; entre coincidencias iguales, las definiciones van antes que los
+      términos que ClinVar solo remite a otra norma.
+
+   Resultado: `status` (`found`, `ambiguous`, `not_found`), `method`,
+   coincidencias con puntaje, `nearest` (candidatos bajo el umbral, para
+   calibrar) y `error`. Si Ollama falla, sigue con los pasos 1 y 2 e informa
+   el error; nunca lanza la excepción. Prueba manual:
+
+   ```bash
+   python concept_search.py "nonsense mutation" "herencia autosomica dominante"
+   python concept_search.py --sin-vectores "exones"
+   ```
+3. **Vectores en memoria**, calculados con Ollama (`OllamaEmbeddings` de
+   `langchain-ollama`, `GENOMIA_EMBEDDING_MODEL`, por omisión
+   `nomic-embed-text`, con sus prefijos `search_query:` /
+   `search_document:`). Se guardan en `data/concept_vectors/` (no
+   versionado; `GENOMIA_CONCEPT_VECTORS_DIR`) con una clave que cambia si
+   cambian el glosario, el modelo o el formato de los textos. Sin pgvector y
+   sin escribir en ninguna base. Se agregó `numpy` a `requirements.txt`
+   (ya lo instalaba `langextract`) para la similitud coseno. En el clúster
+   hay que descargar el modelo de embeddings antes del trabajo.
+
+   Medido en el Mac (2026-12-17, `nomic-embed-text`, Ollama 0.34.4): los
+   vectores de las 2.884 definiciones tardan ~35 s la primera vez; después
+   se cargan de la caché y cada consulta vectorial tarda ~18 ms. Prueba a
+   mano (no es una medición; 14 términos): bien "herencia autosomica
+   dominante" (0,77), "secuencia de referencia del genoma" (0,91),
+   "significado incierto" (0,72); "mutacion que cambia un aminoacido" sale
+   `ambiguous` con missense primero (0,80) y frameshift (0,77); términos
+   ajenos ("colesterol", "receta de pan", "GRCh38") quedan bajo 0,57.
+   Fallos: "variante sinonima" no encuentra synonymous_variant (0,64) y
+   "herencia recesiva" da Mendelian Inheritance (0,71) como encontrado.
 4. **Contra coincidencias equivocadas** (una definición citada de otro
    concepto es peor que no responder): umbral de similitud ("no encontré"
    bajo él), varios candidatos con su nombre si hay dudas, y una medición
    de la búsqueda sola, con pares "frase → término" escritos desde los
-   glosarios.
+   glosarios, comparando `nomic-embed-text` con un modelo multilingüe
+   (pendiente: paso 3).
 5. Después, conectar la herramienta (ampliar `definir_termino_variante` o
    crear `definir_concepto`; esto último cambia el prompt) y evaluar con
    `preguntas-dev` y luego `preguntas-v2`.

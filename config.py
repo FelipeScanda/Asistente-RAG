@@ -99,6 +99,25 @@ SO_GLOSSARY_PATH = os.getenv(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "seeds", "so_variant_terms.json"),
 )
 
+# Glosario de conceptos (scripts/build_concept_glossary.py) y su búsqueda
+# (concept_search.py; todavía no la usa el asistente).
+_ROOT = os.path.dirname(os.path.abspath(__file__))
+CONCEPT_GLOSSARY_PATH = os.getenv(
+    "GENOMIA_CONCEPT_GLOSSARY_PATH", os.path.join(_ROOT, "seeds", "concept_glossary.json"),
+)
+# Modelo de Ollama para los embeddings de la búsqueda vectorial de conceptos.
+EMBEDDING_MODEL = os.getenv("GENOMIA_EMBEDDING_MODEL", "nomic-embed-text")
+# Vectores del glosario ya calculados (no versionados; se recalculan si
+# cambian el glosario o el modelo).
+CONCEPT_VECTORS_DIR = os.getenv(
+    "GENOMIA_CONCEPT_VECTORS_DIR", os.path.join(_ROOT, "data", "concept_vectors"),
+)
+# Similitud coseno mínima para aceptar un concepto por búsqueda vectorial, y
+# distancia mínima entre el primer y el segundo concepto para no considerarlo
+# ambiguo. PROVISIONALES: se calibran en la etapa 3 con pares frase → término.
+CONCEPT_THRESHOLD = _get_float("GENOMIA_CONCEPT_THRESHOLD", 0.70)
+CONCEPT_MARGIN = _get_float("GENOMIA_CONCEPT_MARGIN", 0.03)
+
 # API (api.py). La clave es obligatoria: sin GENOMIA_API_KEY la API no inicia.
 API_KEY = os.getenv("GENOMIA_API_KEY", "")
 # Por omisión solo escucha en la propia máquina.
