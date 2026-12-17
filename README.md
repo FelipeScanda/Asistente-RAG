@@ -51,7 +51,7 @@ La búsqueda semántica antigua (`semantic_search.py`, base `rag_demo` con
 pgvector) está desconectada y quedó reemplazada por `concept_search.py`
 (siguiente sección), que tampoco usa todavía el asistente.
 
-### Plan: glosario de conceptos con búsqueda vectorial (pasos 1 y 2 hechos)
+### Plan: glosario de conceptos con búsqueda vectorial (pasos 1 a 3 hechos)
 
 Propuesto el 2026-12-17 para que las preguntas de conceptos tengan una
 definición oficial que citar:
@@ -119,10 +119,13 @@ definición oficial que citar:
       o más letras: "misense").
    3. **Vectorial**: similitud coseno entre el término y cada definición
       del glosario (nombre, sinónimos y definición; en inglés y, si existe,
-      en español). `not_found` bajo `GENOMIA_CONCEPT_THRESHOLD` (0,70) y
-      `ambiguous` (hasta 3 candidatos) si otro concepto queda a menos de
-      `GENOMIA_CONCEPT_MARGIN` (0,03). Ambos valores son **provisionales**
-      (se calibran en el paso 3). Los términos con el mismo nombre en dos
+      en español). `not_found` bajo el umbral y `ambiguous` (hasta 3
+      candidatos) si otro concepto queda a menos del margen. Umbral y margen
+      dependen del modelo: se usan los calibrados en el paso 3
+      (`concept_search.CALIBRATED`; embeddinggemma 0,49 / 0,08), salvo que
+      se definan `GENOMIA_CONCEPT_THRESHOLD` y `GENOMIA_CONCEPT_MARGIN`; con
+      un modelo sin calibrar y sin esas variables no se hace la búsqueda
+      vectorial (lo dice `error`). Los términos con el mismo nombre en dos
       fuentes (exon de SO y de NHGRI) se devuelven juntos y no cuentan como
       duda; entre coincidencias iguales, las definiciones van antes que los
       términos que ClinVar solo remite a otra norma.
@@ -138,15 +141,15 @@ definición oficial que citar:
    ```
 3. **Vectores en memoria**, calculados con Ollama (`OllamaEmbeddings` de
    `langchain-ollama`, `GENOMIA_EMBEDDING_MODEL`, por omisión
-   `nomic-embed-text`, con sus prefijos `search_query:` /
-   `search_document:`). Se guardan en `data/concept_vectors/` (no
+   `embeddinggemma` desde el paso 3, con los prefijos que pide la ficha de
+   cada modelo: `EMBEDDING_PREFIXES`). Se guardan en `data/concept_vectors/` (no
    versionado; `GENOMIA_CONCEPT_VECTORS_DIR`) con una clave que cambia si
    cambian el glosario, el modelo o el formato de los textos. Sin pgvector y
    sin escribir en ninguna base. Se agregó `numpy` a `requirements.txt`
    (ya lo instalaba `langextract`) para la similitud coseno. En el clúster
    hay que descargar el modelo de embeddings antes del trabajo.
 
-   Medido en el Mac (2026-12-17, `nomic-embed-text`, Ollama 0.34.4): los
+   Medido en el Mac (2026-12-17, paso 2, `nomic-embed-text`, Ollama 0.34.4): los
    vectores de las 2.884 definiciones tardan ~35 s la primera vez; después
    se cargan de la caché y cada consulta vectorial tarda ~18 ms. Prueba a
    mano (no es una medición; 14 términos): bien "herencia autosomica
@@ -156,12 +159,77 @@ definición oficial que citar:
    ajenos ("colesterol", "receta de pan", "GRCh38") quedan bajo 0,57.
    Fallos: "variante sinonima" no encuentra synonymous_variant (0,64) y
    "herencia recesiva" da Mendelian Inheritance (0,71) como encontrado.
-4. **Contra coincidencias equivocadas** (una definición citada de otro
-   concepto es peor que no responder): umbral de similitud ("no encontré"
-   bajo él), varios candidatos con su nombre si hay dudas, y una medición
-   de la búsqueda sola, con pares "frase → término" escritos desde los
-   glosarios, comparando `nomic-embed-text` con un modelo multilingüe
-   (pendiente: paso 3).
+4. **Medición de la búsqueda sola** (paso 3, hecho el 2026-12-17;
+   `evaluation/concept_search_eval.py`, pruebas en
+   `tests/test_concept_search_eval.py`). Una definición citada de otro
+   concepto es peor que "no encontré", así que se mide antes de conectarla.
+   - **Pares** (`evaluation/concept_pairs.jsonl`, versionado): 54 términos
+     sorteados con semilla fija (`sample_terms`, 20261217): 30 del NHGRI,
+     15 tipos de variante de SO y 9 de ClinVar. Por término, tres frases
+     escritas desde el glosario, no desde las preguntas de evaluación:
+     nombre en español informal ("intrones"), paráfrasis en español ("parte
+     del gen que se elimina del ARN mensajero") y otra forma en inglés
+     ("intronic region"). `accept` incluye el mismo concepto en otra fuente
+     (intron de SO). Además, 37 negativos que ningún glosario define
+     (GRCh38, gnomAD, desequilibrio de ligamiento, penetrancia, colesterol
+     alto, receta de pan…); algunos (GRCh38, dbSNP, ClinVar) también
+     aparecen en `preguntas-dev`/`v2`, pero aquí solo miden la búsqueda.
+     Mitad `dev` (calibrar) y mitad `test` (informar), por término.
+     `python -m evaluation.concept_search_eval check` verifica el archivo
+     contra el sorteo.
+   - **Medición**: `python -m evaluation.concept_search_eval run --models
+     ...` calcula el ranking vectorial una vez por frase y prueba umbrales
+     de 0,30 a 0,95 y márgenes de 0 a 0,08 (sin volver a llamar a Ollama).
+     Regla: en los pares de `dev` que llegan al paso vectorial, precisión
+     de lo encontrado ≥ 90 % y negativos rechazados ≥ 90 %; entre esos, el
+     máximo de correctos + 0,5 × ambiguos con el correcto entre los
+     candidatos. Resultado en `evaluation/runs/concept-search-<fecha>/`
+     (`report.md`, `summary.json`, el ranking de cada modelo).
+   - **Resultados** (medido, Mac, Ollama 0.34.4, corrida
+     `concept-search-2026-12-17`, mitad `test`: 78 frases y 18 negativos).
+     "Útil" = correcto o ambiguo con el correcto entre los candidatos;
+     "dañinos" = encontró un concepto equivocado o un negativo:
+
+     | Modelo | Tamaño | Umbral / margen | Correcto | Útil | Equivocado | No encontró | Negativos rechazados | Dañinos |
+     |---|---|---|---|---|---|---|---|---|
+     | Solo pasos léxicos | — | — | 21,8 % | 21,8 % | 0 % | 78,2 % | 100 % | 0 |
+     | `nomic-embed-text` | 274 MB | 0,80 / 0,03 | 38,5 % | 39,7 % | 1,3 % | 59,0 % | 100 % | 1 |
+     | `bge-m3` | 1,2 GB | 0,61 / 0,03 | 59,0 % | 64,1 % | 3,9 % | 29,5 % | 100 % | 3 |
+     | `qwen3-embedding:0.6b` | 639 MB | 0,66 / 0,05 | 56,4 % | 69,2 % | 6,4 % | 23,1 % | 94,4 % | 6 |
+     | `embeddinggemma` | 622 MB | 0,49 / 0,08 | 48,7 % | 89,7 % | 0 % | 6,4 % | 88,9 % | 1 |
+
+     Vectores del glosario la primera vez: embeddinggemma 48 s, bge-m3
+     81 s, qwen3-embedding 169 s (nomic ~35 s, paso 2); después, ~20–35 ms
+     por consulta. Sobre las 199 frases (dev y test), embeddinggemma
+     resuelve útilmente 37 que bge-m3 no y bge-m3 5 que embeddinggemma no;
+     en "correcto solo" bge-m3 gana 31 a 21. **Elegido: `embeddinggemma`**
+     (más útil, la menor cantidad de errores dañinos, la mitad del tamaño de
+     bge-m3). Su costo: sale `ambiguous` a menudo (65 de las 166 frases que
+     llegan al paso vectorial, con 2 o 3 candidatos), así que el modelo del
+     asistente tendrá que elegir entre definiciones; eso se mide en el paso
+     5. En 8 frases ninguno de los candidatos es el correcto, y a veces
+     entre ellos aparece el concepto opuesto ("variante sinonima" →
+     synonymous, synonymous_variant y non_synonymous).
+   - Fallos que se repiten en todos los modelos: las paráfrasis en español
+     de `test` (nomic acierta 3,9 %; bge-m3 46,2 %; embeddinggemma 23,1 %
+     solo y 80,8 % entre candidatos), "heredabilidad"/"heritability" →
+     Inherited (falso positivo en todos menos nomic; embeddinggemma además
+     da "ClinVar" como ambiguo con términos de ClinVar) y conceptos vecinos (membrana nuclear → núcleo, uracilo →
+     timina, región intergénica → ADN).
+   - **Correcciones hechas al medir:**
+     - el paso de tipeos aceptaba una palabra de más o de menos
+       ("non-sex chromosome" → Sex Chromosome, "3' gene fusion" →
+       gene_fusion, "five prime untranslated region variant" → five_prime_UTR):
+       ahora exige la misma cantidad de palabras;
+     - a los pares de "patogénica" les faltaba aceptar
+       `disease_causing_variant` de SO;
+     - la regla de calibración cambió dos veces después de ver `test`: la
+       primera exigía la precisión sobre todos los pares (con errores
+       léxicos ningún umbral la cumplía) y la segunda no exigía rechazar
+       negativos (con embeddinggemma eligió 0,32: casi todo ambiguo y 44 %
+       de negativos rechazados). Por eso `test` no está del todo a ciegas,
+       y con 18 negativos y 78 frases las diferencias de pocos puntos no
+       son concluyentes.
 5. Después, conectar la herramienta (ampliar `definir_termino_variante` o
    crear `definir_concepto`; esto último cambia el prompt) y evaluar con
    `preguntas-dev` y luego `preguntas-v2`.

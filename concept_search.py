@@ -26,8 +26,12 @@ similitud no alcanza ``CONCEPT_THRESHOLD`` y ``ambiguous`` (hasta 3
 candidatos) si el segundo concepto queda a menos de ``CONCEPT_MARGIN`` del
 primero. Los términos con el mismo nombre en distintas fuentes (exon en SO y
 en NHGRI) son el mismo concepto: se devuelven juntos y no cuentan como duda.
-Los valores por omisión del umbral y el margen son provisionales: se
-calibran en la etapa 3.
+El umbral y el margen dependen del modelo de embeddings (cada modelo reparte
+la similitud distinto: 0,49 es alto para embeddinggemma y bajo para
+nomic-embed-text). Se calibraron en la etapa 3 (``CALIBRATED``, medición
+``evaluation/concept_search_eval.py``); ``GENOMIA_CONCEPT_THRESHOLD`` y
+``GENOMIA_CONCEPT_MARGIN`` los reemplazan. Con un modelo sin calibrar y sin
+esas variables, la búsqueda vectorial no se hace (se informa en ``error``).
 
 Los vectores del glosario se calculan con Ollama la primera vez y se guardan
 en ``CONCEPT_VECTORS_DIR`` (``data/concept_vectors``, no versionado), con una
@@ -93,12 +97,33 @@ DEFINITION_TYPE_ORDER = {"definition": 0, "usage": 1, "aggregate_rule": 2, "dele
 # Cambia este número si cambia el texto que se convierte en vector
 # (document_texts): invalida los vectores guardados.
 DOCUMENT_FORMAT = 1
-# Prefijos que algunos modelos de embeddings esperan (consulta, documento).
-# nomic-embed-text se entrenó con "search_query: " y "search_document: ".
+# Prefijos que algunos modelos de embeddings esperan (consulta, documento),
+# según sus fichas de Hugging Face (Ollama no los agrega). bge-m3 no usa.
 EMBEDDING_PREFIXES = {
     "nomic-embed-text": ("search_query: ", "search_document: "),
+    "qwen3-embedding": (
+        "Instruct: Given a genomics term, retrieve the glossary entry that defines it\nQuery:", "",
+    ),
+    "embeddinggemma": ("task: search result | query: ", "title: none | text: "),
 }
 EMBEDDING_BATCH = 64
+# Umbral y margen calibrados por modelo (etapa 3, corrida
+# concept-search-2026-12-17: pares de dev de evaluation/concept_pairs.jsonl,
+# precisión de lo encontrado ≥ 90 % y negativos rechazados ≥ 90 %).
+CALIBRATED = {
+    "embeddinggemma": (0.49, 0.08),
+    "bge-m3": (0.61, 0.03),
+    "qwen3-embedding": (0.66, 0.05),
+    "nomic-embed-text": (0.80, 0.03),
+}
+
+
+def calibration_for(model_name, threshold=None, margin=None):
+    """(umbral, margen): los explícitos, o los calibrados del modelo, o None."""
+
+    calibrated = CALIBRATED.get(str(model_name or "").split(":")[0], (None, None))
+    return (calibrated[0] if threshold is None else threshold,
+            calibrated[1] if margin is None else margin)
 
 
 # --- Normalización -----------------------------------------------------------
@@ -230,14 +255,14 @@ class ConceptIndex:
 
     def __init__(self, glossary, embedder=None, model_name=None, vectors_dir=None,
                  threshold=CONCEPT_THRESHOLD, margin=CONCEPT_MARGIN, glossary_digest=None):
+        # threshold/margin None: los calibrados del modelo (CALIBRATED).
         self.terms = glossary["terms"]
         self.by_id = {term["id"]: term for term in self.terms}
         self.order = {term["id"]: position for position, term in enumerate(self.terms)}
         self.embedder = embedder
         self.model_name = model_name or ""
         self.vectors_dir = Path(vectors_dir) if vectors_dir else None
-        self.threshold = threshold
-        self.margin = margin
+        self.threshold, self.margin = calibration_for(self.model_name, threshold, margin)
         self.glossary_digest = glossary_digest or hashlib.sha256(
             json.dumps(glossary, sort_keys=True).encode("utf-8")
         ).hexdigest()
@@ -252,13 +277,17 @@ class ConceptIndex:
                 self._add(self.exact, exact_key(label), term["id"])
                 for key in loose_keys(label):
                     self._add(self.loose, key, term["id"])
-        # Para errores de tipeo: clave pegada (sin singularizar) → términos.
+        # Para errores de tipeo: cantidad de palabras → clave pegada → términos.
+        # Solo se comparan etiquetas con la misma cantidad de palabras: una
+        # palabra de más cambia el concepto ("non-sex chromosome" no es
+        # "sex chromosome"; "3' gene fusion" no es "gene fusion").
         self.fuzzy = {}
         for term in self.terms:
             for label in labels(term):
-                key = "".join(words(label))
+                tokens = words(label)
+                key = "".join(tokens)
                 if len(key) >= FUZZY_MIN_LENGTH:
-                    self._add(self.fuzzy, key, term["id"])
+                    self._add(self.fuzzy.setdefault(len(tokens), {}), key, term["id"])
 
     def _so_variant_ids(self):
         """Términos de SO que descienden de sequence_variant o sequence_alteration."""
@@ -315,14 +344,16 @@ class ConceptIndex:
         return []
 
     def _fuzzy(self, query):
-        key = "".join(words(query))
-        if len(key) < FUZZY_MIN_LENGTH:
+        tokens = words(query)
+        key = "".join(tokens)
+        index = self.fuzzy.get(len(tokens), {})
+        if len(key) < FUZZY_MIN_LENGTH or not index:
             return []
-        close = difflib.get_close_matches(key, list(self.fuzzy), n=MAX_RESULTS, cutoff=FUZZY_CUTOFF)
+        close = difflib.get_close_matches(key, list(index), n=MAX_RESULTS, cutoff=FUZZY_CUTOFF)
         matches = []
         for candidate in close:
             score = difflib.SequenceMatcher(None, key, candidate).ratio()
-            for term in self._rank(self.fuzzy[candidate]):
+            for term in self._rank(index[candidate]):
                 if term["id"] not in {match.term["id"] for match in matches}:
                     matches.append(Match(term, "fuzzy", score))
         return matches[:MAX_RESULTS]
@@ -349,7 +380,7 @@ class ConceptIndex:
         path = self._cache_path()
         if path and path.exists():
             data = np.load(path)
-            self._matrix, self._row_terms = data["matrix"], list(data["ids"])
+            self._matrix, self._row_terms = data["matrix"], [str(term_id) for term_id in data["ids"]]
             logger.info("Vectores del glosario cargados de %s", path)
             return
 
@@ -370,45 +401,61 @@ class ConceptIndex:
             np.savez(path, matrix=matrix, ids=np.asarray(rows))
             logger.info("Vectores del glosario guardados en %s", path)
 
-    def _vector(self, query):
+    def vector_ranking(self, query, limit=20):
+        """Términos más parecidos al término buscado: [(id, similitud), ...].
+
+        Cada término se representa por su mejor texto (inglés o español).
+        Puede lanzar la excepción de Ollama; ``search`` la captura.
+        """
+
         self.build_vectors()
         query_vector = _normalize(np.asarray(
             [self.embedder.embed_query(self._prefixes()[0] + query)], dtype=np.float32
         ))[0]
         similarities = self._matrix @ query_vector
-
-        # Mejor similitud de cada término (puede tener texto en inglés y español).
         best = {}
         for term_id, similarity in zip(self._row_terms, similarities.tolist()):
             if similarity > best.get(term_id, -2.0):
                 best[term_id] = similarity
         ranked = sorted(best.items(), key=lambda item: (-item[1], self.order[item[0]]))
-        top_id, top_score = ranked[0]
-        concept = exact_key(self.by_id[top_id]["name"])
-        same = [(term_id, score) for term_id, score in ranked
-                if exact_key(self.by_id[term_id]["name"]) == concept]
-        others = [(term_id, score) for term_id, score in ranked
-                  if exact_key(self.by_id[term_id]["name"]) != concept]
+        return ranked[:limit]
+
+    def decide(self, ranked, threshold=None, margin=None):
+        """Estado de una búsqueda vectorial a partir del ranking.
+
+        Devuelve (estado, coincidencias, cercanos). Separado del ranking para
+        poder probar varios umbrales sin volver a llamar a Ollama (etapa 3).
+        """
+
+        threshold = self.threshold if threshold is None else threshold
+        margin = self.margin if margin is None else margin
+        if threshold is None or margin is None:
+            raise ValueError(
+                f"El modelo {self.model_name!r} no tiene umbral calibrado: defina "
+                "GENOMIA_CONCEPT_THRESHOLD y GENOMIA_CONCEPT_MARGIN o mídalo con "
+                "evaluation/concept_search_eval.py."
+            )
 
         def matches(items):
             return [Match(self.by_id[term_id], "vector", score) for term_id, score in items[:MAX_RESULTS]]
 
-        if top_score < self.threshold:
+        if not ranked or ranked[0][1] < threshold:
             return "not_found", [], matches(ranked)
-        close = [(term_id, score) for term_id, score in others
-                 if score >= self.threshold and top_score - score < self.margin]
+        top_id, top_score = ranked[0]
+        concept = exact_key(self.by_id[top_id]["name"])
+        same = [(term_id, score) for term_id, score in ranked
+                if exact_key(self.by_id[term_id]["name"]) == concept and score >= threshold]
+        close = [(term_id, score) for term_id, score in ranked
+                 if exact_key(self.by_id[term_id]["name"]) != concept
+                 and score >= threshold and top_score - score < margin]
         if close:
             return "ambiguous", matches([ranked[0], *close]), []
-        return "found", matches([item for item in same if item[1] >= self.threshold]), []
+        return "found", matches(same), []
 
     # Búsqueda -----------------------------------------------------------
 
-    def search(self, query, use_vectors=True):
-        """Busca un término; nunca lanza excepción por fallas de Ollama."""
-
-        query = str(query or "").strip()
-        if not words(query):
-            return ConceptResult(query, "not_found")
+    def lexical(self, query):
+        """Pasos 1 y 2. Devuelve un ConceptResult o ``None`` si no encontró nada."""
 
         terms = self._exact(query)
         if terms:
@@ -421,11 +468,25 @@ class ConceptIndex:
         if fuzzy:
             distinct = {exact_key(match.term["name"]) for match in fuzzy}
             return ConceptResult(query, "found" if len(distinct) == 1 else "ambiguous", fuzzy, "fuzzy")
+        return None
 
+    def search(self, query, use_vectors=True):
+        """Busca un término; nunca lanza excepción por fallas de Ollama."""
+
+        query = str(query or "").strip()
+        if not words(query):
+            return ConceptResult(query, "not_found")
+        result = self.lexical(query)
+        if result:
+            return result
         if not use_vectors or self.embedder is None:
             return ConceptResult(query, "not_found")
+        if self.threshold is None or self.margin is None:
+            return ConceptResult(query, "not_found", error=(
+                f"búsqueda vectorial no disponible: el modelo {self.model_name!r} no tiene umbral "
+                "calibrado (GENOMIA_CONCEPT_THRESHOLD, GENOMIA_CONCEPT_MARGIN)"))
         try:
-            status, matches, nearest = self._vector(query)
+            status, matches, nearest = self.decide(self.vector_ranking(query))
         except Exception as error:  # Ollama caído, modelo ausente, timeout...
             logger.warning("Búsqueda vectorial de conceptos falló: %s", error)
             return ConceptResult(query, "not_found", error=f"búsqueda vectorial no disponible: {error}")

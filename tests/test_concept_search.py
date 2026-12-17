@@ -128,6 +128,11 @@ class LexicalSearchTest(unittest.TestCase):
         self.assertEqual((result.status, result.method, ids(result)), ("found", "fuzzy", ["SO:0001583"]))
         self.assertGreater(result.matches[0].score, 0.9)
 
+    def test_fuzzy_requires_same_number_of_words(self):
+        # "non-sex chromosome" no es "sex chromosome" (una palabra de más).
+        # "re missense variant" se parece en un 94 % a "missense variant".
+        self.assertEqual(self.index.search("re missense variant", use_vectors=False).status, "not_found")
+
     def test_short_terms_are_not_fuzzy(self):
         self.assertEqual(self.index.search("exom", use_vectors=False).status, "not_found")
 
@@ -139,6 +144,22 @@ class VectorSearchTest(unittest.TestCase):
     def index(self, embedder=None, **kwargs):
         options = {"threshold": 0.8, "margin": 0.05, **kwargs}
         return ConceptIndex(GLOSSARY, embedder=embedder or FakeEmbedder(), **options)
+
+    def test_threshold_comes_from_calibrated_model(self):
+        index = ConceptIndex(GLOSSARY, embedder=FakeEmbedder(), model_name="bge-m3:latest",
+                             threshold=None, margin=None)
+        self.assertEqual((index.threshold, index.margin), (0.61, 0.03))
+        explicit = ConceptIndex(GLOSSARY, model_name="bge-m3", threshold=0.9, margin=None)
+        self.assertEqual((explicit.threshold, explicit.margin), (0.9, 0.03))
+
+    def test_uncalibrated_model_skips_vectors(self):
+        embedder = FakeEmbedder()
+        index = ConceptIndex(GLOSSARY, embedder=embedder, model_name="otro-modelo",
+                             threshold=None, margin=None)
+        result = index.search("amino")
+        self.assertEqual(result.status, "not_found")
+        self.assertIn("umbral", result.error)
+        self.assertEqual((embedder.document_calls, embedder.queries), (0, []))
 
     def test_found_above_threshold(self):
         result = self.index().search("cambio de amino ácido")

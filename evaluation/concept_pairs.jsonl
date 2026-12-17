@@ -1,0 +1,199 @@
+{"id": "P001", "split": "dev", "kind": "es", "text": "deteccion de portadores", "term": "NHGRI:Carrier-Screening", "accept": ["NHGRI:Carrier-Screening"]}
+{"id": "P002", "split": "dev", "kind": "desc", "text": "prueba para saber si alguien porta una variante recesiva", "term": "NHGRI:Carrier-Screening", "accept": ["NHGRI:Carrier-Screening"]}
+{"id": "P003", "split": "dev", "kind": "en", "text": "carrier testing", "term": "NHGRI:Carrier-Screening", "accept": ["NHGRI:Carrier-Screening"]}
+{"id": "P004", "split": "dev", "kind": "es", "text": "oncogenes", "term": "NHGRI:Oncogene", "accept": ["NHGRI:Oncogene"]}
+{"id": "P005", "split": "dev", "kind": "desc", "text": "gen mutado que puede causar cancer", "term": "NHGRI:Oncogene", "accept": ["NHGRI:Oncogene"]}
+{"id": "P006", "split": "dev", "kind": "en", "text": "cancer-causing gene", "term": "NHGRI:Oncogene", "accept": ["NHGRI:Oncogene"]}
+{"id": "P007", "split": "dev", "kind": "es", "text": "impronta genomica", "term": "NHGRI:Genetic-Imprinting", "accept": ["NHGRI:Genetic-Imprinting", "SO:0000134"]}
+{"id": "P008", "split": "dev", "kind": "desc", "text": "solo se expresa la copia del gen heredada de uno de los padres", "term": "NHGRI:Genetic-Imprinting", "accept": ["NHGRI:Genetic-Imprinting", "SO:0000134"]}
+{"id": "P009", "split": "dev", "kind": "en", "text": "genomic imprinting", "term": "NHGRI:Genetic-Imprinting", "accept": ["NHGRI:Genetic-Imprinting", "SO:0000134"]}
+{"id": "P010", "split": "dev", "kind": "es", "text": "intrones", "term": "NHGRI:Intron", "accept": ["NHGRI:Intron", "SO:0000188"]}
+{"id": "P011", "split": "dev", "kind": "desc", "text": "parte del gen que se elimina del ARN mensajero", "term": "NHGRI:Intron", "accept": ["NHGRI:Intron", "SO:0000188"]}
+{"id": "P012", "split": "dev", "kind": "en", "text": "intronic region", "term": "NHGRI:Intron", "accept": ["NHGRI:Intron", "SO:0000188"]}
+{"id": "P013", "split": "dev", "kind": "es", "text": "bioinformatica", "term": "NHGRI:Bioinformatics", "accept": ["NHGRI:Bioinformatics"]}
+{"id": "P014", "split": "dev", "kind": "desc", "text": "uso de computadores para analizar datos geneticos", "term": "NHGRI:Bioinformatics", "accept": ["NHGRI:Bioinformatics"]}
+{"id": "P015", "split": "dev", "kind": "en", "text": "computational biology", "term": "NHGRI:Bioinformatics", "accept": ["NHGRI:Bioinformatics"]}
+{"id": "P016", "split": "dev", "kind": "es", "text": "pool genico", "term": "NHGRI:Gene-Pool", "accept": ["NHGRI:Gene-Pool"]}
+{"id": "P017", "split": "dev", "kind": "desc", "text": "todos los genes presentes en una poblacion", "term": "NHGRI:Gene-Pool", "accept": ["NHGRI:Gene-Pool"]}
+{"id": "P018", "split": "dev", "kind": "en", "text": "population gene pool", "term": "NHGRI:Gene-Pool", "accept": ["NHGRI:Gene-Pool"]}
+{"id": "P019", "split": "dev", "kind": "es", "text": "genoma de referencia", "term": "NHGRI:Human-Genome-Reference-Sequence", "accept": ["NHGRI:Human-Genome-Reference-Sequence", "SO:0001505"]}
+{"id": "P020", "split": "dev", "kind": "desc", "text": "secuencia usada como modelo para comparar genomas humanos", "term": "NHGRI:Human-Genome-Reference-Sequence", "accept": ["NHGRI:Human-Genome-Reference-Sequence", "SO:0001505"]}
+{"id": "P021", "split": "dev", "kind": "en", "text": "reference human genome", "term": "NHGRI:Human-Genome-Reference-Sequence", "accept": ["NHGRI:Human-Genome-Reference-Sequence", "SO:0001505"]}
+{"id": "P022", "split": "dev", "kind": "es", "text": "adn", "term": "NHGRI:Deoxyribonucleic-Acid-DNA", "accept": ["NHGRI:Deoxyribonucleic-Acid-DNA", "SO:0000352"]}
+{"id": "P023", "split": "dev", "kind": "desc", "text": "molecula que lleva la informacion genetica", "term": "NHGRI:Deoxyribonucleic-Acid-DNA", "accept": ["NHGRI:Deoxyribonucleic-Acid-DNA", "SO:0000352"]}
+{"id": "P024", "split": "dev", "kind": "en", "text": "deoxyribonucleic acid molecule", "term": "NHGRI:Deoxyribonucleic-Acid-DNA", "accept": ["NHGRI:Deoxyribonucleic-Acid-DNA", "SO:0000352"]}
+{"id": "P025", "split": "dev", "kind": "es", "text": "predisposicion genetica", "term": "NHGRI:Susceptibility", "accept": ["NHGRI:Susceptibility"]}
+{"id": "P026", "split": "dev", "kind": "desc", "text": "mayor probabilidad de enfermar por los genes que se tienen", "term": "NHGRI:Susceptibility", "accept": ["NHGRI:Susceptibility"]}
+{"id": "P027", "split": "dev", "kind": "en", "text": "genetic susceptibility", "term": "NHGRI:Susceptibility", "accept": ["NHGRI:Susceptibility"]}
+{"id": "P028", "split": "dev", "kind": "es", "text": "autosomico dominante", "term": "NHGRI:Autosomal-Dominant-Disorder", "accept": ["NHGRI:Autosomal-Dominant-Disorder"]}
+{"id": "P029", "split": "dev", "kind": "desc", "text": "basta una copia alterada del gen para tener la enfermedad", "term": "NHGRI:Autosomal-Dominant-Disorder", "accept": ["NHGRI:Autosomal-Dominant-Disorder"]}
+{"id": "P030", "split": "dev", "kind": "en", "text": "dominant inheritance pattern", "term": "NHGRI:Autosomal-Dominant-Disorder", "accept": ["NHGRI:Autosomal-Dominant-Disorder"]}
+{"id": "P031", "split": "dev", "kind": "es", "text": "ingenieria genetica", "term": "NHGRI:Genetic-Engineering", "accept": ["NHGRI:Genetic-Engineering"]}
+{"id": "P032", "split": "dev", "kind": "desc", "text": "modificar el ADN de un organismo en el laboratorio", "term": "NHGRI:Genetic-Engineering", "accept": ["NHGRI:Genetic-Engineering"]}
+{"id": "P033", "split": "dev", "kind": "en", "text": "genetic modification", "term": "NHGRI:Genetic-Engineering", "accept": ["NHGRI:Genetic-Engineering"]}
+{"id": "P034", "split": "dev", "kind": "es", "text": "autosomas", "term": "NHGRI:Autosome", "accept": ["NHGRI:Autosome"]}
+{"id": "P035", "split": "dev", "kind": "desc", "text": "cromosomas que no son sexuales", "term": "NHGRI:Autosome", "accept": ["NHGRI:Autosome"]}
+{"id": "P036", "split": "dev", "kind": "en", "text": "non-sex chromosome", "term": "NHGRI:Autosome", "accept": ["NHGRI:Autosome"]}
+{"id": "P037", "split": "dev", "kind": "es", "text": "vector de clonacion", "term": "NHGRI:Vector", "accept": ["NHGRI:Vector", "SO:0000440"]}
+{"id": "P038", "split": "dev", "kind": "desc", "text": "molecula de ADN usada para llevar genes a una celula", "term": "NHGRI:Vector", "accept": ["NHGRI:Vector", "SO:0000440"]}
+{"id": "P039", "split": "dev", "kind": "en", "text": "cloning vector", "term": "NHGRI:Vector", "accept": ["NHGRI:Vector", "SO:0000440"]}
+{"id": "P040", "split": "dev", "kind": "es", "text": "traduccion del ARN", "term": "NHGRI:Translation", "accept": ["NHGRI:Translation"]}
+{"id": "P041", "split": "dev", "kind": "desc", "text": "sintesis de proteinas a partir del ARN mensajero", "term": "NHGRI:Translation", "accept": ["NHGRI:Translation"]}
+{"id": "P042", "split": "dev", "kind": "en", "text": "protein translation", "term": "NHGRI:Translation", "accept": ["NHGRI:Translation"]}
+{"id": "P043", "split": "dev", "kind": "es", "text": "gen de susceptibilidad al cancer", "term": "NHGRI:Cancer-Susceptibility-Gene", "accept": ["NHGRI:Cancer-Susceptibility-Gene"]}
+{"id": "P044", "split": "dev", "kind": "desc", "text": "gen que al mutar aumenta el riesgo de tener cancer", "term": "NHGRI:Cancer-Susceptibility-Gene", "accept": ["NHGRI:Cancer-Susceptibility-Gene"]}
+{"id": "P045", "split": "dev", "kind": "en", "text": "cancer predisposition gene", "term": "NHGRI:Cancer-Susceptibility-Gene", "accept": ["NHGRI:Cancer-Susceptibility-Gene"]}
+{"id": "P046", "split": "test", "kind": "es", "text": "gigabases", "term": "NHGRI:Gigabase-Gb", "accept": ["NHGRI:Gigabase-Gb"]}
+{"id": "P047", "split": "test", "kind": "desc", "text": "mil millones de pares de bases", "term": "NHGRI:Gigabase-Gb", "accept": ["NHGRI:Gigabase-Gb"]}
+{"id": "P048", "split": "test", "kind": "en", "text": "Gbp", "term": "NHGRI:Gigabase-Gb", "accept": ["NHGRI:Gigabase-Gb"]}
+{"id": "P049", "split": "test", "kind": "es", "text": "mitosis", "term": "NHGRI:Mitosis", "accept": ["NHGRI:Mitosis"]}
+{"id": "P050", "split": "test", "kind": "desc", "text": "division celular que produce dos celulas identicas", "term": "NHGRI:Mitosis", "accept": ["NHGRI:Mitosis"]}
+{"id": "P051", "split": "test", "kind": "en", "text": "mitotic division", "term": "NHGRI:Mitosis", "accept": ["NHGRI:Mitosis"]}
+{"id": "P052", "split": "test", "kind": "es", "text": "region intergenica", "term": "NHGRI:Intergenic-Regions", "accept": ["NHGRI:Intergenic-Regions", "SO:0000605"]}
+{"id": "P053", "split": "test", "kind": "desc", "text": "ADN que esta entre los genes", "term": "NHGRI:Intergenic-Regions", "accept": ["NHGRI:Intergenic-Regions", "SO:0000605"]}
+{"id": "P054", "split": "test", "kind": "en", "text": "intergenic DNA", "term": "NHGRI:Intergenic-Regions", "accept": ["NHGRI:Intergenic-Regions", "SO:0000605"]}
+{"id": "P055", "split": "test", "kind": "es", "text": "mutagenos", "term": "NHGRI:Mutagen", "accept": ["NHGRI:Mutagen"]}
+{"id": "P056", "split": "test", "kind": "desc", "text": "agente quimico que causa mutaciones", "term": "NHGRI:Mutagen", "accept": ["NHGRI:Mutagen"]}
+{"id": "P057", "split": "test", "kind": "en", "text": "mutagenic agent", "term": "NHGRI:Mutagen", "accept": ["NHGRI:Mutagen"]}
+{"id": "P058", "split": "test", "kind": "es", "text": "membrana del nucleo", "term": "NHGRI:Nuclear-Membrane", "accept": ["NHGRI:Nuclear-Membrane"]}
+{"id": "P059", "split": "test", "kind": "desc", "text": "envoltura que rodea el nucleo de la celula", "term": "NHGRI:Nuclear-Membrane", "accept": ["NHGRI:Nuclear-Membrane"]}
+{"id": "P060", "split": "test", "kind": "en", "text": "nuclear envelope", "term": "NHGRI:Nuclear-Membrane", "accept": ["NHGRI:Nuclear-Membrane"]}
+{"id": "P061", "split": "test", "kind": "es", "text": "amplificacion genica", "term": "NHGRI:Gene-Amplification", "accept": ["NHGRI:Gene-Amplification"]}
+{"id": "P062", "split": "test", "kind": "desc", "text": "aumento del numero de copias de un gen", "term": "NHGRI:Gene-Amplification", "accept": ["NHGRI:Gene-Amplification"]}
+{"id": "P063", "split": "test", "kind": "en", "text": "gene copy amplification", "term": "NHGRI:Gene-Amplification", "accept": ["NHGRI:Gene-Amplification"]}
+{"id": "P064", "split": "test", "kind": "es", "text": "mosaicismo", "term": "NHGRI:Mosaicism", "accept": ["NHGRI:Mosaicism"]}
+{"id": "P065", "split": "test", "kind": "desc", "text": "celulas con genomas distintos en una misma persona", "term": "NHGRI:Mosaicism", "accept": ["NHGRI:Mosaicism"]}
+{"id": "P066", "split": "test", "kind": "en", "text": "genetic mosaic", "term": "NHGRI:Mosaicism", "accept": ["NHGRI:Mosaicism"]}
+{"id": "P067", "split": "test", "kind": "es", "text": "uracilo", "term": "NHGRI:Uracil", "accept": ["NHGRI:Uracil"]}
+{"id": "P068", "split": "test", "kind": "desc", "text": "base del ARN que reemplaza a la timina", "term": "NHGRI:Uracil", "accept": ["NHGRI:Uracil"]}
+{"id": "P069", "split": "test", "kind": "en", "text": "uracil base", "term": "NHGRI:Uracil", "accept": ["NHGRI:Uracil"]}
+{"id": "P070", "split": "test", "kind": "es", "text": "fibroblastos", "term": "NHGRI:Fibroblast", "accept": ["NHGRI:Fibroblast"]}
+{"id": "P071", "split": "test", "kind": "desc", "text": "celula del tejido conectivo", "term": "NHGRI:Fibroblast", "accept": ["NHGRI:Fibroblast"]}
+{"id": "P072", "split": "test", "kind": "en", "text": "fibroblast cells", "term": "NHGRI:Fibroblast", "accept": ["NHGRI:Fibroblast"]}
+{"id": "P073", "split": "test", "kind": "es", "text": "herencia ligada al sexo", "term": "NHGRI:Sex-Linked", "accept": ["NHGRI:Sex-Linked"]}
+{"id": "P074", "split": "test", "kind": "desc", "text": "rasgo determinado por genes de los cromosomas sexuales", "term": "NHGRI:Sex-Linked", "accept": ["NHGRI:Sex-Linked"]}
+{"id": "P075", "split": "test", "kind": "en", "text": "sex-linked inheritance", "term": "NHGRI:Sex-Linked", "accept": ["NHGRI:Sex-Linked"]}
+{"id": "P076", "split": "test", "kind": "es", "text": "celulas somaticas", "term": "NHGRI:Somatic-Cells", "accept": ["NHGRI:Somatic-Cells"]}
+{"id": "P077", "split": "test", "kind": "desc", "text": "celulas del cuerpo que no son ovulos ni espermatozoides", "term": "NHGRI:Somatic-Cells", "accept": ["NHGRI:Somatic-Cells"]}
+{"id": "P078", "split": "test", "kind": "en", "text": "somatic cell", "term": "NHGRI:Somatic-Cells", "accept": ["NHGRI:Somatic-Cells"]}
+{"id": "P079", "split": "test", "kind": "es", "text": "cromosomas", "term": "NHGRI:Chromosome", "accept": ["NHGRI:Chromosome", "SO:0000340"]}
+{"id": "P080", "split": "test", "kind": "desc", "text": "estructura que contiene el ADN de la celula", "term": "NHGRI:Chromosome", "accept": ["NHGRI:Chromosome", "SO:0000340"]}
+{"id": "P081", "split": "test", "kind": "en", "text": "chromosomes", "term": "NHGRI:Chromosome", "accept": ["NHGRI:Chromosome", "SO:0000340"]}
+{"id": "P082", "split": "test", "kind": "es", "text": "enfermedad de huntington", "term": "NHGRI:huntingtons-disease", "accept": ["NHGRI:huntingtons-disease"]}
+{"id": "P083", "split": "test", "kind": "desc", "text": "enfermedad hereditaria que degenera el cerebro y los musculos", "term": "NHGRI:huntingtons-disease", "accept": ["NHGRI:huntingtons-disease"]}
+{"id": "P084", "split": "test", "kind": "en", "text": "Huntington disease", "term": "NHGRI:huntingtons-disease", "accept": ["NHGRI:huntingtons-disease"]}
+{"id": "P085", "split": "test", "kind": "es", "text": "meiosis", "term": "NHGRI:Meiosis", "accept": ["NHGRI:Meiosis"]}
+{"id": "P086", "split": "test", "kind": "desc", "text": "division celular que forma ovulos y espermatozoides", "term": "NHGRI:Meiosis", "accept": ["NHGRI:Meiosis"]}
+{"id": "P087", "split": "test", "kind": "en", "text": "meiotic division", "term": "NHGRI:Meiosis", "accept": ["NHGRI:Meiosis"]}
+{"id": "P088", "split": "test", "kind": "es", "text": "alelos", "term": "NHGRI:Allele", "accept": ["NHGRI:Allele", "SO:0001023"]}
+{"id": "P089", "split": "test", "kind": "desc", "text": "version distinta de un gen", "term": "NHGRI:Allele", "accept": ["NHGRI:Allele", "SO:0001023"]}
+{"id": "P090", "split": "test", "kind": "en", "text": "allelic variant", "term": "NHGRI:Allele", "accept": ["NHGRI:Allele", "SO:0001023"]}
+{"id": "P091", "split": "dev", "kind": "es", "text": "indel en marco", "term": "SO:0001820", "accept": ["SO:0001820"]}
+{"id": "P092", "split": "dev", "kind": "desc", "text": "insercion o delecion que no cambia el marco de lectura", "term": "SO:0001820", "accept": ["SO:0001820"]}
+{"id": "P093", "split": "dev", "kind": "en", "text": "in-frame indel", "term": "SO:0001820", "accept": ["SO:0001820"]}
+{"id": "P094", "split": "dev", "kind": "es", "text": "aumento de poliadenilacion", "term": "SO:0001802", "accept": ["SO:0001802"]}
+{"id": "P095", "split": "dev", "kind": "desc", "text": "variante que aumenta la poliadenilacion del transcrito", "term": "SO:0001802", "accept": ["SO:0001802"]}
+{"id": "P096", "split": "dev", "kind": "en", "text": "polyadenylation increase", "term": "SO:0001802", "accept": ["SO:0001802"]}
+{"id": "P097", "split": "dev", "kind": "es", "text": "variante en la UTR 5'", "term": "SO:0001623", "accept": ["SO:0001623"]}
+{"id": "P098", "split": "dev", "kind": "desc", "text": "cambio en la region no traducida al inicio del ARN mensajero", "term": "SO:0001623", "accept": ["SO:0001623"]}
+{"id": "P099", "split": "dev", "kind": "en", "text": "five prime untranslated region variant", "term": "SO:0001623", "accept": ["SO:0001623"]}
+{"id": "P100", "split": "dev", "kind": "es", "text": "variante en microARN maduro", "term": "SO:0001620", "accept": ["SO:0001620"]}
+{"id": "P101", "split": "dev", "kind": "desc", "text": "cambio dentro de la secuencia de un miARN maduro", "term": "SO:0001620", "accept": ["SO:0001620"]}
+{"id": "P102", "split": "dev", "kind": "en", "text": "mature microRNA variant", "term": "SO:0001620", "accept": ["SO:0001620"]}
+{"id": "P103", "split": "dev", "kind": "es", "text": "perdida de selenocisteina", "term": "SO:0002009", "accept": ["SO:0002009"]}
+{"id": "P104", "split": "dev", "kind": "desc", "text": "cambio en un codon de selenocisteina que produce otro aminoacido", "term": "SO:0002009", "accept": ["SO:0002009"]}
+{"id": "P105", "split": "dev", "kind": "en", "text": "loss of selenocysteine", "term": "SO:0002009", "accept": ["SO:0002009"]}
+{"id": "P106", "split": "dev", "kind": "es", "text": "transversion de T a A", "term": "SO:1000021", "accept": ["SO:1000021"]}
+{"id": "P107", "split": "dev", "kind": "desc", "text": "cambio de una timina por una adenina", "term": "SO:1000021", "accept": ["SO:1000021"]}
+{"id": "P108", "split": "dev", "kind": "en", "text": "T>A transversion", "term": "SO:1000021", "accept": ["SO:1000021"]}
+{"id": "P109", "split": "dev", "kind": "es", "text": "ganancia de intron", "term": "SO:0001573", "accept": ["SO:0001573"]}
+{"id": "P110", "split": "dev", "kind": "desc", "text": "el transcrito procesado conserva un intron", "term": "SO:0001573", "accept": ["SO:0001573"]}
+{"id": "P111", "split": "dev", "kind": "en", "text": "retained intron variant", "term": "SO:0001573", "accept": ["SO:0001573"]}
+{"id": "P112", "split": "dev", "kind": "es", "text": "transicion de purinas", "term": "SO:1000014", "accept": ["SO:1000014"]}
+{"id": "P113", "split": "dev", "kind": "desc", "text": "cambio de una purina por otra purina", "term": "SO:1000014", "accept": ["SO:1000014"]}
+{"id": "P114", "split": "dev", "kind": "en", "text": "purine to purine substitution", "term": "SO:1000014", "accept": ["SO:1000014"]}
+{"id": "P115", "split": "test", "kind": "es", "text": "variante en exon de transcrito no codificante", "term": "SO:0001792", "accept": ["SO:0001792"]}
+{"id": "P116", "split": "test", "kind": "desc", "text": "cambio en un exon de un ARN que no codifica proteina", "term": "SO:0001792", "accept": ["SO:0001792"]}
+{"id": "P117", "split": "test", "kind": "en", "text": "non-coding exon variant", "term": "SO:0001792", "accept": ["SO:0001792"]}
+{"id": "P118", "split": "test", "kind": "es", "text": "variante de funcion del transcrito", "term": "SO:0001538", "accept": ["SO:0001538"]}
+{"id": "P119", "split": "test", "kind": "desc", "text": "variante que altera como funciona el transcrito", "term": "SO:0001538", "accept": ["SO:0001538"]}
+{"id": "P120", "split": "test", "kind": "en", "text": "transcript functional variant", "term": "SO:0001538", "accept": ["SO:0001538"]}
+{"id": "P121", "split": "test", "kind": "es", "text": "variante del transcrito", "term": "SO:0001576", "accept": ["SO:0001576"]}
+{"id": "P122", "split": "test", "kind": "desc", "text": "variante que cambia la estructura del transcrito", "term": "SO:0001576", "accept": ["SO:0001576"]}
+{"id": "P123", "split": "test", "kind": "en", "text": "transcript structure variant", "term": "SO:0001576", "accept": ["SO:0001576"]}
+{"id": "P124", "split": "test", "kind": "es", "text": "variante del tracto de polipirimidinas", "term": "SO:0002169", "accept": ["SO:0002169"]}
+{"id": "P125", "split": "test", "kind": "desc", "text": "cambio en la zona rica en pirimidinas cerca del final del intron", "term": "SO:0002169", "accept": ["SO:0002169"]}
+{"id": "P126", "split": "test", "kind": "en", "text": "polypyrimidine tract splice variant", "term": "SO:0002169", "accept": ["SO:0002169"]}
+{"id": "P127", "split": "test", "kind": "es", "text": "variante exonica", "term": "SO:0001791", "accept": ["SO:0001791"]}
+{"id": "P128", "split": "test", "kind": "desc", "text": "cambio en la secuencia de un exon", "term": "SO:0001791", "accept": ["SO:0001791"]}
+{"id": "P129", "split": "test", "kind": "en", "text": "exonic variant", "term": "SO:0001791", "accept": ["SO:0001791"]}
+{"id": "P130", "split": "test", "kind": "es", "text": "fusion intergenica corriente arriba", "term": "SO:0002401", "accept": ["SO:0002401"]}
+{"id": "P131", "split": "test", "kind": "desc", "text": "union de dos regiones con un punto de quiebre antes de un gen", "term": "SO:0002401", "accept": ["SO:0002401"]}
+{"id": "P132", "split": "test", "kind": "en", "text": "intergenic fusion upstream", "term": "SO:0002401", "accept": ["SO:0002401"]}
+{"id": "P133", "split": "test", "kind": "es", "text": "fusion genica en el extremo 3'", "term": "SO:0002405", "accept": ["SO:0002405"]}
+{"id": "P134", "split": "test", "kind": "desc", "text": "fusion de genes con el quiebre en el extremo 3' de un gen", "term": "SO:0002405", "accept": ["SO:0002405"]}
+{"id": "P135", "split": "test", "kind": "en", "text": "3' gene fusion", "term": "SO:0002405", "accept": ["SO:0002405"]}
+{"id": "P136", "split": "dev", "kind": "es", "text": "clasificacion affects", "term": "ClinVar:germline:Affects", "accept": ["ClinVar:germline:Affects"]}
+{"id": "P137", "split": "dev", "kind": "desc", "text": "variante que causa un rasgo que no es una enfermedad", "term": "ClinVar:germline:Affects", "accept": ["ClinVar:germline:Affects"]}
+{"id": "P138", "split": "dev", "kind": "en", "text": "non-disease phenotype", "term": "ClinVar:germline:Affects", "accept": ["ClinVar:germline:Affects"]}
+{"id": "P139", "split": "dev", "kind": "es", "text": "nivel III significado incierto", "term": "ClinVar:somatic_clinical_impact:Tier-III-Uncertain-significance", "accept": ["ClinVar:somatic_clinical_impact:Tier-III-Uncertain-significance"]}
+{"id": "P140", "split": "dev", "kind": "desc", "text": "variante somatica de impacto clinico incierto", "term": "ClinVar:somatic_clinical_impact:Tier-III-Uncertain-significance", "accept": ["ClinVar:somatic_clinical_impact:Tier-III-Uncertain-significance"]}
+{"id": "P141", "split": "dev", "kind": "en", "text": "tier 3 somatic variant", "term": "ClinVar:somatic_clinical_impact:Tier-III-Uncertain-significance", "accept": ["ClinVar:somatic_clinical_impact:Tier-III-Uncertain-significance"]}
+{"id": "P142", "split": "dev", "kind": "es", "text": "patogenica", "term": "ClinVar:germline:Pathogenic", "accept": ["ClinVar:germline:Pathogenic", "NHGRI:Pathogenic-Variant", "SO:0001772"]}
+{"id": "P143", "split": "dev", "kind": "desc", "text": "variante que causa enfermedad", "term": "ClinVar:germline:Pathogenic", "accept": ["ClinVar:germline:Pathogenic", "NHGRI:Pathogenic-Variant", "SO:0001772"]}
+{"id": "P144", "split": "dev", "kind": "en", "text": "disease-causing variant", "term": "ClinVar:germline:Pathogenic", "accept": ["ClinVar:germline:Pathogenic", "NHGRI:Pathogenic-Variant", "SO:0001772"]}
+{"id": "P145", "split": "dev", "kind": "es", "text": "significado incierto", "term": "ClinVar:germline:Uncertain-significance", "accept": ["ClinVar:germline:Uncertain-significance", "NHGRI:Variant-of-Uncertain-Significance-VUS", "ClinVar:somatic_oncogenicity:Uncertain-significance", "ClinVar:somatic_clinical_impact:Tier-III-Uncertain-significance"]}
+{"id": "P146", "split": "dev", "kind": "desc", "text": "no se sabe si la variante causa enfermedad", "term": "ClinVar:germline:Uncertain-significance", "accept": ["ClinVar:germline:Uncertain-significance", "NHGRI:Variant-of-Uncertain-Significance-VUS", "ClinVar:somatic_oncogenicity:Uncertain-significance", "ClinVar:somatic_clinical_impact:Tier-III-Uncertain-significance"]}
+{"id": "P147", "split": "dev", "kind": "en", "text": "VUS", "term": "ClinVar:germline:Uncertain-significance", "accept": ["ClinVar:germline:Uncertain-significance", "NHGRI:Variant-of-Uncertain-Significance-VUS", "ClinVar:somatic_oncogenicity:Uncertain-significance", "ClinVar:somatic_clinical_impact:Tier-III-Uncertain-significance"]}
+{"id": "P148", "split": "dev", "kind": "es", "text": "clasificaciones conflictivas de patogenicidad", "term": "ClinVar:aggregate_germline:Conflicting-classifications-of-pathogenicity", "accept": ["ClinVar:aggregate_germline:Conflicting-classifications-of-pathogenicity"]}
+{"id": "P149", "split": "dev", "kind": "desc", "text": "laboratorios que no coinciden en si la variante es patogenica", "term": "ClinVar:aggregate_germline:Conflicting-classifications-of-pathogenicity", "accept": ["ClinVar:aggregate_germline:Conflicting-classifications-of-pathogenicity"]}
+{"id": "P150", "split": "dev", "kind": "en", "text": "conflicting interpretations of pathogenicity", "term": "ClinVar:aggregate_germline:Conflicting-classifications-of-pathogenicity", "accept": ["ClinVar:aggregate_germline:Conflicting-classifications-of-pathogenicity"]}
+{"id": "P151", "split": "test", "kind": "es", "text": "respuesta a farmacos", "term": "ClinVar:germline:drug-response", "accept": ["ClinVar:germline:drug-response"]}
+{"id": "P152", "split": "test", "kind": "desc", "text": "variante que cambia como responde una persona a un medicamento", "term": "ClinVar:germline:drug-response", "accept": ["ClinVar:germline:drug-response"]}
+{"id": "P153", "split": "test", "kind": "en", "text": "drug-response variant", "term": "ClinVar:germline:drug-response", "accept": ["ClinVar:germline:drug-response"]}
+{"id": "P154", "split": "test", "kind": "es", "text": "oncogenicidad incierta", "term": "ClinVar:somatic_oncogenicity:Uncertain-significance", "accept": ["ClinVar:somatic_oncogenicity:Uncertain-significance"]}
+{"id": "P155", "split": "test", "kind": "desc", "text": "no se sabe si la variante somatica es oncogenica", "term": "ClinVar:somatic_oncogenicity:Uncertain-significance", "accept": ["ClinVar:somatic_oncogenicity:Uncertain-significance"]}
+{"id": "P156", "split": "test", "kind": "en", "text": "uncertain oncogenicity", "term": "ClinVar:somatic_oncogenicity:Uncertain-significance", "accept": ["ClinVar:somatic_oncogenicity:Uncertain-significance"]}
+{"id": "P157", "split": "test", "kind": "es", "text": "variante protectora", "term": "ClinVar:germline:protective", "accept": ["ClinVar:germline:protective"]}
+{"id": "P158", "split": "test", "kind": "desc", "text": "variante que disminuye el riesgo de una enfermedad", "term": "ClinVar:germline:protective", "accept": ["ClinVar:germline:protective"]}
+{"id": "P159", "split": "test", "kind": "en", "text": "protective allele", "term": "ClinVar:germline:protective", "accept": ["ClinVar:germline:protective"]}
+{"id": "P160", "split": "test", "kind": "es", "text": "clasificacion otra en clinvar", "term": "ClinVar:germline:other", "accept": ["ClinVar:germline:other"]}
+{"id": "P161", "split": "test", "kind": "desc", "text": "termino de clinvar cuando ninguna clasificacion corresponde", "term": "ClinVar:germline:other", "accept": ["ClinVar:germline:other"]}
+{"id": "P162", "split": "test", "kind": "en", "text": "other classification", "term": "ClinVar:germline:other", "accept": ["ClinVar:germline:other"]}
+{"id": "N001", "split": "dev", "kind": "negative", "text": "GRCh38", "term": null, "accept": []}
+{"id": "N002", "split": "test", "kind": "negative", "text": "hg19", "term": null, "accept": []}
+{"id": "N003", "split": "dev", "kind": "negative", "text": "dbSNP", "term": null, "accept": []}
+{"id": "N004", "split": "test", "kind": "negative", "text": "ClinVar", "term": null, "accept": []}
+{"id": "N005", "split": "dev", "kind": "negative", "text": "gnomAD", "term": null, "accept": []}
+{"id": "N006", "split": "test", "kind": "negative", "text": "archivo VCF", "term": null, "accept": []}
+{"id": "N007", "split": "dev", "kind": "negative", "text": "nomenclatura HGVS", "term": null, "accept": []}
+{"id": "N008", "split": "test", "kind": "negative", "text": "OMIM", "term": null, "accept": []}
+{"id": "N009", "split": "dev", "kind": "negative", "text": "Ensembl", "term": null, "accept": []}
+{"id": "N010", "split": "test", "kind": "negative", "text": "desequilibrio de ligamiento", "term": null, "accept": []}
+{"id": "N011", "split": "dev", "kind": "negative", "text": "linkage disequilibrium", "term": null, "accept": []}
+{"id": "N012", "split": "test", "kind": "negative", "text": "penetrancia", "term": null, "accept": []}
+{"id": "N013", "split": "dev", "kind": "negative", "text": "penetrance", "term": null, "accept": []}
+{"id": "N014", "split": "test", "kind": "negative", "text": "heredabilidad", "term": null, "accept": []}
+{"id": "N015", "split": "dev", "kind": "negative", "text": "heritability", "term": null, "accept": []}
+{"id": "N016", "split": "test", "kind": "negative", "text": "valor p", "term": null, "accept": []}
+{"id": "N017", "split": "dev", "kind": "negative", "text": "odds ratio", "term": null, "accept": []}
+{"id": "N018", "split": "test", "kind": "negative", "text": "estudio de cohorte", "term": null, "accept": []}
+{"id": "N019", "split": "dev", "kind": "negative", "text": "metabolizador lento", "term": null, "accept": []}
+{"id": "N020", "split": "test", "kind": "negative", "text": "puntaje CADD", "term": null, "accept": []}
+{"id": "N021", "split": "dev", "kind": "negative", "text": "haplogrupo", "term": null, "accept": []}
+{"id": "N022", "split": "test", "kind": "negative", "text": "expresividad variable", "term": null, "accept": []}
+{"id": "N023", "split": "dev", "kind": "negative", "text": "consanguinidad", "term": null, "accept": []}
+{"id": "N024", "split": "test", "kind": "negative", "text": "consentimiento informado", "term": null, "accept": []}
+{"id": "N025", "split": "dev", "kind": "negative", "text": "colesterol alto", "term": null, "accept": []}
+{"id": "N026", "split": "test", "kind": "negative", "text": "diabetes tipo 2", "term": null, "accept": []}
+{"id": "N027", "split": "dev", "kind": "negative", "text": "presion arterial", "term": null, "accept": []}
+{"id": "N028", "split": "test", "kind": "negative", "text": "quimioterapia", "term": null, "accept": []}
+{"id": "N029", "split": "dev", "kind": "negative", "text": "vacuna", "term": null, "accept": []}
+{"id": "N030", "split": "test", "kind": "negative", "text": "anemia", "term": null, "accept": []}
+{"id": "N031", "split": "dev", "kind": "negative", "text": "receta de pan", "term": null, "accept": []}
+{"id": "N032", "split": "test", "kind": "negative", "text": "futbol", "term": null, "accept": []}
+{"id": "N033", "split": "dev", "kind": "negative", "text": "clima de mañana", "term": null, "accept": []}
+{"id": "N034", "split": "test", "kind": "negative", "text": "precio del dolar", "term": null, "accept": []}
+{"id": "N035", "split": "dev", "kind": "negative", "text": "programacion en python", "term": null, "accept": []}
+{"id": "N036", "split": "test", "kind": "negative", "text": "pelicula de terror", "term": null, "accept": []}
+{"id": "N037", "split": "dev", "kind": "negative", "text": "horoscopo", "term": null, "accept": []}
