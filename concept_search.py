@@ -1,8 +1,8 @@
 """Búsqueda de conceptos en el glosario (``seeds/concept_glossary.json``).
 
-Etapa 2 del glosario de conceptos (CLAUDE.md, sección 11, punto 7). El
-asistente todavía no la usa: se conectará como herramienta después de medirla
-sola (etapa 3).
+Glosario de conceptos (CLAUDE.md, sección 11, punto 7). La usa la
+herramienta ``definir_concepto`` del asistente (``rag.py``); se midió sola en
+la etapa 3 (``evaluation/concept_search_eval.py``).
 
 Recibe el término que entregaría el modelo ("alelo", "nonsense mutation",
 "variante missense") y lo busca en tres pasos, en orden; se detiene en el
@@ -257,6 +257,7 @@ class ConceptIndex:
                  threshold=CONCEPT_THRESHOLD, margin=CONCEPT_MARGIN, glossary_digest=None):
         # threshold/margin None: los calibrados del modelo (CALIBRATED).
         self.terms = glossary["terms"]
+        self.sources = glossary.get("sources", {})
         self.by_id = {term["id"]: term for term in self.terms}
         self.order = {term["id"]: position for position, term in enumerate(self.terms)}
         self.embedder = embedder

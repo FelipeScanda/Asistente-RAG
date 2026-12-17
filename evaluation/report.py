@@ -25,7 +25,7 @@ import random
 from collections import defaultdict
 from pathlib import Path
 
-from evaluation.build_queries import CATEGORIES
+from evaluation.build_queries import CATEGORIES, RENAMED_TOOLS
 from evaluation.judge import load_judgments, load_results
 from evaluation.metrics import (
     BEHAVIORS,
@@ -45,12 +45,17 @@ HUMAN_COLUMNS = ["human_context_relevance", "human_refusal", "human_faithful", "
 
 def expected_tools_used(expected, called):
     """Cada elemento de ``expected`` es una herramienta o una lista de
-    alternativas válidas; se cumple si se usó al menos una de cada grupo."""
+    alternativas válidas; se cumple si se usó al menos una de cada grupo.
+    Una herramienta renombrada (``RENAMED_TOOLS``) se cumple con cualquiera
+    de sus dos nombres."""
 
     if not expected:
         return None
     groups = [group if isinstance(group, list) else [group] for group in expected]
-    return all(any(tool in called for tool in group) for group in groups)
+    return all(
+        any(tool in called or RENAMED_TOOLS.get(tool) in called for tool in group)
+        for group in groups
+    )
 
 
 def automatic_metrics(item, record):

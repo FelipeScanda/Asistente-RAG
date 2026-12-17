@@ -356,26 +356,24 @@ class NewToolTests(unittest.TestCase):
         extract.assert_not_called()
         self.assertEqual(filters, {"rs_id": "rs671"})
 
-    def test_ontology_tool_redirects_variant_identifiers(self):
-        # "que es rs429358": el modelo llamaba a definir_termino_variante con el rsID.
+    def test_concept_tool_redirects_variant_identifiers(self):
+        # "que es rs429358": el modelo llamaba a la herramienta de definiciones con el rsID.
         for term in ("rs429358", "NM_000041.4:c.388T>C"):
             with self.subTest(term=term):
-                payload = rag.run_tool(tool_call("definir_termino_variante", {"termino": term}))
+                payload = rag.run_tool(tool_call("definir_concepto", {"termino": term}))
                 self.assertEqual(payload["evidence"], [])
                 self.assertIn("buscar_estructuradamente", payload["notes"][0])
-        payload = rag.run_tool(tool_call("definir_termino_variante", {"termino": "benign"}))
-        self.assertIn("buscar_en_internet", payload["notes"][0])
 
     def test_redirect_tool_call(self):
         for term, expected in (("rs429358", "rs429358"), ("RS 6025", "RS6025"),
                                ("NM_000041.4:c.388T>C", "NM_000041.4:c.388T>C")):
             with self.subTest(term=term):
                 call, note = rag.redirect_tool_call(
-                    tool_call("definir_termino_variante", {"termino": term}))
+                    tool_call("definir_concepto", {"termino": term}))
                 self.assertEqual(call["name"], "buscar_estructuradamente")
                 self.assertEqual(call["args"], {"identificador": expected})
                 self.assertIn(expected, note)
-        for original in (tool_call("definir_termino_variante", {"termino": "missense_variant"}),
+        for original in (tool_call("definir_concepto", {"termino": "missense_variant"}),
                          tool_call("buscar_estructuradamente", {"identificador": "rs6025"})):
             call, note = rag.redirect_tool_call(original)
             self.assertIs(call, original)

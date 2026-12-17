@@ -784,7 +784,7 @@ class AnswerQuestionTests(unittest.TestCase):
 
     def test_ontology_call_with_rsid_runs_structured_search(self):
         first = AIMessage(content="", tool_calls=[
-            tool_call("definir_termino_variante", {"termino": "rs 6025"}),
+            tool_call("definir_concepto", {"termino": "rs 6025"}),
         ])
         fake = FakeLLM(first, AIMessage(content="rs6025 es F5."))
         with mock.patch.object(rag, "LLM", FakeLLM()), mock.patch.object(rag, "LLM_WITH_TOOLS", fake), \
@@ -794,13 +794,13 @@ class AnswerQuestionTests(unittest.TestCase):
         call = record["tool_calls"][0]
         self.assertEqual(call["name"], "buscar_estructuradamente")
         self.assertEqual(call["args"], {"identificador": "rs6025"})
-        self.assertEqual(call["redirected_from"], "definir_termino_variante")
+        self.assertEqual(call["redirected_from"], "definir_concepto")
         self.assertEqual(structured.call_count, 1)
         self.assertIn("Resultado de buscar_estructuradamente.", call["result_text"])
         self.assertIn("no un término de Sequence Ontology", call["result_text"])
         # El ToolMessage responde a la llamada original del modelo.
         tool_message = self.session.messages[3]
-        self.assertEqual(tool_message.name, "definir_termino_variante")
+        self.assertEqual(tool_message.name, "definir_concepto")
 
     def test_evidence_numbers_persist_across_turns(self):
         first = AIMessage(content="", tool_calls=[

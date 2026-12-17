@@ -100,7 +100,7 @@ SO_GLOSSARY_PATH = os.getenv(
 )
 
 # Glosario de conceptos (scripts/build_concept_glossary.py) y su búsqueda
-# (concept_search.py; todavía no la usa el asistente).
+# (concept_search.py; la usa la herramienta definir_concepto).
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 CONCEPT_GLOSSARY_PATH = os.getenv(
     "GENOMIA_CONCEPT_GLOSSARY_PATH", os.path.join(_ROOT, "seeds", "concept_glossary.json"),

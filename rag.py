@@ -40,6 +40,7 @@ from evidence import (
     asks_for_bibliography,
     citable_ids,
     clean_answer_text,
+    concept_evidence,
     strip_urls,
     comparison_evidence,
     finalize_answer,
@@ -67,7 +68,8 @@ from search_variant import (
     search_structured,
     similar_conditions,
 )
-from sequence_ontology import glossary_for, lookup_term, parent_definitions
+from concept_search import get_concept_index
+from sequence_ontology import glossary_for
 from turn_log import append_turn
 from web_search import search_pubmed
 
@@ -99,13 +101,12 @@ Antes de responder, decide qué tipo de mensaje es:
    conocimiento general: aunque creas saber la respuesta, no la escribas sin
    evidencias.
    - Variante (un rsID como rs429358 o un HGVS), gen, población o release:
-     las herramientas de GenomIA. Un rsID nunca va en
-     definir_termino_variante.
-   - Tipo de variante o consecuencia (indel, SNV, variante sinónima,
-     missense, start_lost...): definir_termino_variante con el término en
-     inglés.
-   - Otro concepto (ensamblajes como GRCh38, exones, bases de datos como
-     dbSNP o ClinVar, significancias como "benign", tipos de herencia...):
+     las herramientas de GenomIA. Un rsID nunca va en definir_concepto.
+   - Concepto o término (tipos de variante como indel, SNV o missense,
+     alelo, exón, tipos de herencia, significancias como "benign"...):
+     definir_concepto con solo el término, en español o inglés.
+   - Si definir_concepto no lo encuentra y es una base de datos, un
+     ensamblaje u otro recurso (por ejemplo GRCh38, dbSNP o ClinVar):
      buscar_en_internet con el término en inglés y la palabra "review".
    Si las evidencias no contienen la definición o el dato pedido, dilo
    claramente y resume solo lo que sí informan; no completes con tu
@@ -138,14 +139,14 @@ Herramientas de la base GenomIA:
 - listar_poblaciones: poblaciones disponibles, su descripción, tamaño y si son
   internas o enmascaradas.
 - consultar_release: versiones (releases) publicadas de la base y su contenido.
-- definir_termino_variante: definición oficial de Sequence Ontology de un tipo
-  de variante o consecuencia (por ejemplo start_lost, stop_lost,
-  splice_acceptor_variant o SNV).
+- definir_concepto: definiciones oficiales de conceptos de genética y
+  genómica: Sequence Ontology (tipos de variante y consecuencias, alelo,
+  exón...), el glosario del NHGRI y las clasificaciones de ClinVar.
 Nunca inventes códigos de población: usa solo los de la lista de las herramientas.
 
 Herramienta externa:
-- buscar_en_internet: literatura científica de PubMed. Úsala para conceptos,
-  mecanismos biológicos, evidencia clínica, información reciente, estudios que
+- buscar_en_internet: literatura científica de PubMed. Úsala para conceptos
+  que definir_concepto no encontró, mecanismos biológicos, evidencia clínica, información reciente, estudios que
   nombre el usuario o cuando se pida bibliografía. Escribe el parámetro
   consulta en inglés, con términos clave (por ejemplo: "CYP3A5 rs776746
   tacrolimus").
@@ -312,8 +313,8 @@ ahora la herramienta que corresponda a lo que pide el último mensaje del
 usuario: frecuencias de una variante o un gen en una población,
 consultar_frecuencia_poblacional (o comparar_frecuencias entre dos);
 otros datos de una variante (rsID o HGVS) o un gen, buscar_estructuradamente;
-un concepto o término general, definir_termino_variante (tipos de variante) o
-buscar_en_internet (el término en inglés más "review"). No inventes un rsID,
+un concepto o término general, definir_concepto (o buscar_en_internet con el
+término en inglés más "review" si no está en los glosarios). No inventes un rsID,
 gen o población que el usuario no haya escrito.
 """.strip()
 
@@ -329,7 +330,7 @@ MEDICAL_ANSWER = (
 NO_EVIDENCE_ANSWER = (
     "No encontré evidencia para responder esto y no respondo de memoria. Puedo "
     "consultar una variante (rsID o HGVS), un gen, las frecuencias de una "
-    "población, un término de Sequence Ontology o artículos de PubMed: dime cuál "
+    "población, la definición de un concepto o artículos de PubMed: dime cuál "
     "te interesa."
 )
 
@@ -389,7 +390,7 @@ def consequence_glossary(labels):
     """Definiciones breves de SO para las consecuencias de un resultado.
 
     En la evaluación, el modelo explicaba consecuencias ("missense: cambia un
-    aminoácido") sin llamar a definir_termino_variante; con la definición
+    aminoácido") sin llamar a la herramienta de definiciones; con la definición
     oficial adjunta, esa explicación queda respaldada y se puede citar.
     """
 
@@ -655,50 +656,64 @@ VARIANT_IDENTIFIER_RE = re.compile(
 
 
 @tool(parse_docstring=True)
-def definir_termino_variante(termino: str) -> str:
-    """Define un tipo de variante o consecuencia según Sequence Ontology (SO).
+def definir_concepto(termino: str) -> str:
+    """Define un concepto o término de genética y genómica con fuentes oficiales.
 
-    Úsala cuando pregunten qué significa un tipo de variante o consecuencia,
-    como start_lost, stop_lost, splice_acceptor_variant, SNV o deletion. Devuelve la definición oficial y el término padre.
-    No la uses con rsID (rs429358), genes ni otros conceptos.
+    Busca en Sequence Ontology (tipos de variante y consecuencias como
+    start_lost, SNV o missense, y conceptos como alelo, exón o gen), el
+    glosario del NHGRI (ADN, herencia autosómica dominante, farmacogenómica,
+    variante patogénica...) y las clasificaciones de ClinVar (pathogenic,
+    drug response, conflicting classifications...). No la uses con rsID
+    (rs429358), genes ni para buscar variantes.
 
     Args:
-        termino: Término en inglés (por ejemplo start_lost o splice_acceptor_variant) o su identificador SO.
+        termino: Solo el término o concepto, en español o inglés, sin la pregunta completa (por ejemplo alelo, start_lost o herencia autosomica dominante).
     """
 
-    terms, suggestions, version = lookup_term(termino)
+    term = str(termino or "").strip()
+    if not term:
+        raise ValueError("Indica el término que quieres definir.")
+    if VARIANT_IDENTIFIER_RE.fullmatch(term):
+        # La redirección (redirect_tool_call) ya lo evita en el flujo normal.
+        return tool_payload({"termino": term}, notes=[
+            f"'{term}' es un identificador de variante, no un concepto. Consulta la "
+            f"variante con buscar_estructuradamente (identificador={term}) antes de responder."
+        ])
+
+    index = get_concept_index()
+    result = index.search(term)
+    if result.error:
+        logger.warning("definir_concepto: %s", result.error)
+    evidence = []
+    for match in result.matches:
+        parents = [index.by_id.get(parent["id"], {**parent, "definition": None})
+                   for parent in match.term.get("parents", [])]
+        evidence.append(concept_evidence(match.term, index.sources, parents))
+
     notes = []
-    identifier = isinstance(termino, str) and VARIANT_IDENTIFIER_RE.fullmatch(termino)
-    if not terms and identifier:
-        # En preguntas como "que es rs429358" el modelo llamaba esta
-        # herramienta y terminaba sin consultar la variante.
+    if result.status == "ambiguous":
         notes.append(
-            f"'{termino.strip()}' es un identificador de variante, no un término de "
-            "Sequence Ontology. Consulta la variante con buscar_estructuradamente "
-            f"(identificador={termino.strip()}) antes de responder."
+            f"La búsqueda de '{term}' encontró varios conceptos parecidos. Usa solo el que "
+            "corresponda a lo que pregunta el usuario; si ninguno corresponde, dilo y no lo "
+            "definas con tu conocimiento."
         )
-    elif not terms:
+    elif result.status == "not_found":
         notes.append(
-            f"'{termino}' no es un término de variante de Sequence Ontology. "
-            + (f"Términos parecidos: {', '.join(suggestions)}. Si alguno corresponde, "
-               "vuelve a llamar con ese nombre." if suggestions
-               else "Usa el nombre en inglés, por ejemplo start_lost.")
-            + " No lo definas con tu conocimiento: si es un concepto general, "
-            "búscalo con buscar_en_internet."
+            f"'{term}' no está en los glosarios (Sequence Ontology, NHGRI ni ClinVar). No lo "
+            "definas con tu conocimiento. Si es una base de datos, un ensamblaje u otro "
+            "recurso, llama ahora buscar_en_internet con el término en inglés y la palabra "
+            "review, sin preguntarle al usuario si quiere que lo busques; si no, dile que no "
+            "tienes una definición."
         )
-    return tool_payload(
-        {"termino": termino},
-        [ontology_evidence(term, parent_definitions(term), version) for term in terms],
-        notes=notes,
-    )
+    return tool_payload({"termino": term}, evidence, notes=notes, concept_search=result.as_dict())
 
 
 @tool
 def buscar_en_internet(consulta: str, limite: int = 3) -> str:
     """Busca literatura biomédica en PubMed.
 
-    Úsala para preguntas conceptuales (por ejemplo, qué es GRCh38, un exón,
-    dbSNP o la herencia autosómica dominante), mecanismos biológicos,
+    Úsala para conceptos que definir_concepto no encontró (por ejemplo,
+    bases de datos como dbSNP o ensamblajes como GRCh38), mecanismos biológicos,
     evidencia científica, información reciente, estudios que nombre el usuario
     o cuando solicite bibliografía. Escribe la consulta en inglés. No la uses para buscar una variante
     concreta guardada en la base GenomIA.
@@ -747,7 +762,7 @@ TOOLS = [
     resumir_gen,
     listar_poblaciones,
     consultar_release,
-    definir_termino_variante,
+    definir_concepto,
     buscar_en_internet,
 ]
 TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}
@@ -810,7 +825,7 @@ def redirect_tool_call(tool_call):
     """Corrige llamadas que se sabe que el modelo hace mal; devuelve la llamada a ejecutar.
 
     En preguntas como "que es rs6025", qwen3:8b llama a
-    ``definir_termino_variante`` con el rsID. La herramienta le respondía que
+    ``definir_termino_variante`` con el rsID (hoy ``definir_concepto``). La herramienta le respondía que
     consultara la variante, pero el modelo terminaba preguntándole al usuario
     si quería que lo hiciera (M-07-T1 en ``pv2-prompt3-v100s-2026-12-16``).
     Aquí la llamada se cambia por ``buscar_estructuradamente`` con ese
@@ -818,7 +833,7 @@ def redirect_tool_call(tool_call):
     agrega al resultado para que el modelo sepa qué se consultó.
     """
 
-    if tool_call["name"] != "definir_termino_variante":
+    if tool_call["name"] != "definir_concepto":
         return tool_call, None
     term = (tool_call.get("args") or {}).get("termino")
     if not isinstance(term, str) or not VARIANT_IDENTIFIER_RE.fullmatch(term):
@@ -1243,6 +1258,8 @@ def stream_answer(query, session, extra=None):
                         "evidence_ids": [item["id"] for item in delivered + glossary],
                         "omitted_evidence": omitted,
                     })
+                    if payload.get("concept_search"):
+                        call_record["concept_search"] = payload["concept_search"]
                     record["notices"].extend(payload.get("notices", []))
 
                     known_ids = {item["id"] for item in record["evidence"]}

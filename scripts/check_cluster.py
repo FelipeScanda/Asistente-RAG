@@ -32,7 +32,9 @@ import psycopg
 import requests
 
 import rag
-from config import EXTRACTION_MODEL, LLM_MODEL, OLLAMA_BASE_URL, OLLAMA_NUM_CTX, OLLAMA_TIMEOUT
+from config import (
+    EMBEDDING_MODEL, EXTRACTION_MODEL, LLM_MODEL, OLLAMA_BASE_URL, OLLAMA_NUM_CTX, OLLAMA_TIMEOUT,
+)
 from data_guard import classify_releases, release_names
 from search_variant import connect, published_frequency_condition, published_variant_condition
 from sequence_ontology import load_glossary, lookup_term
@@ -80,7 +82,8 @@ def check_ollama(report, generate):
         return False
 
     installed = {model["name"] for model in response.json().get("models", [])}
-    for model in sorted({LLM_MODEL, EXTRACTION_MODEL}):
+    # EMBEDDING_MODEL: búsqueda vectorial de definir_concepto.
+    for model in sorted({LLM_MODEL, EXTRACTION_MODEL, EMBEDDING_MODEL}):
         if model in installed or f"{model}:latest" in installed:
             report.ok(f"Modelo {model} descargado.")
         else:
@@ -255,7 +258,10 @@ def check_glossary(report):
 def tool_calls(sample):
     rs_id, gene, codes = sample.get("rs_id"), sample.get("gene"), sample.get("populations", [])
     calls = [("listar_poblaciones", {}), ("consultar_release", {}),
-             ("definir_termino_variante", {"termino": "missense_variant"})]
+             ("definir_concepto", {"termino": "missense_variant"}),
+             # Llega a la búsqueda vectorial: la primera vez calcula los
+             # vectores del glosario (~1 min) y los deja en la caché.
+             ("definir_concepto", {"termino": "herencia recesiva"})]
     if rs_id:
         calls += [
             ("buscar_estructuradamente", {"consulta": f"¿Qué sabes de {rs_id}?", "identificador": rs_id}),
@@ -282,8 +288,11 @@ def check_tools(report, sample):
         started = time.monotonic()
         payload = rag.run_tool({"name": name, "args": args, "id": f"check-{name}"})
         seconds = time.monotonic() - started
+        concept_error = (payload.get("concept_search") or {}).get("error")
         if payload.get("error"):
             report.fail(f"{name}: {payload['error']} (detalle en el log)")
+        elif concept_error:
+            report.fail(f"{name}({args}): {concept_error}")
         elif not payload.get("evidence"):
             report.warn(f"{name}: sin evidencias ({seconds:.1f} s). Notas: {payload.get('notes')}")
         else:

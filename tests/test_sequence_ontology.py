@@ -8,7 +8,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import rag  # noqa: E402
 from build_so_glossary import build_glossary, parse_obo  # noqa: E402
 from evidence import ontology_evidence  # noqa: E402
 from sequence_ontology import glossary_for, lookup_term, parent_definitions, term_key  # noqa: E402
@@ -147,14 +146,6 @@ class OntologyEvidenceTests(unittest.TestCase):
         self.assertNotIn("nonsynonymous_variant", evidence["content"])
         self.assertEqual(evidence["key"], "so:SO:0001583")
 
-    def test_tool_reports_unknown_term(self):
-        payload = json.loads(rag.definir_termino_variante.invoke({"termino": "pathogenic"}))
-        self.assertEqual(payload["evidence"], [])
-        self.assertIn("no es un término de variante", payload["notes"][0])
-
-    def test_tool_returns_definition(self):
-        payload = json.loads(rag.definir_termino_variante.invoke({"termino": "frameshift"}))
-        self.assertEqual(payload["evidence"][0]["source_type"], "sequence_ontology")
 
 
 if __name__ == "__main__":

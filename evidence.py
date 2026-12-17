@@ -8,7 +8,8 @@ de PubMed). Este módulo los convierte en un formato común:
         "source_type": "pubmed",      # genomia_variant, genomia_frequency,
                                       # genomia_comparison, genomia_population,
                                       # genomia_gene_summary, genomia_release,
-                                      # sequence_ontology, pubmed
+                                      # sequence_ontology, nhgri_glossary,
+                                      # clinvar_docs, pubmed
         "content": "...",             # texto con campos etiquetados para el LLM
         "citation": "...",            # referencia que se muestra al usuario
         "url": "..." | None,
@@ -444,6 +445,63 @@ def release_evidence(row):
         "citation": f"Base GenomIA: release {row['name']} {row['version']}.",
         "url": None,
         "data": row,
+    }
+
+
+def concept_evidence(term, sources, parents=()):
+    """Definición de un término del glosario de conceptos (``definir_concepto``).
+
+    El texto deja claro qué tipo de texto es (``definition_type``): una
+    definición (SO, NHGRI), una descripción de uso de ClinVar, una
+    clasificación que ClinVar no define y remite a otra norma, o la regla de
+    un registro agregado. Así el modelo no presenta como definición lo que
+    ClinVar solo remite a ACMG/AMP.
+    """
+
+    source = term["source"]
+    meta = sources.get(source, {})
+    version = _value(meta.get("version"))
+    if source == "SO":
+        evidence = ontology_evidence(term, parents, version)
+        evidence["data"] = term
+        return evidence
+
+    if source == "NHGRI":
+        name = term["name"] + (f" ({term['name_es']})" if term.get("name_es") else "")
+        if term.get("definition_es"):
+            text = f'Definición oficial en español: "{term["definition_es"]}"'
+        else:
+            text = f'Definición oficial (en inglés): "{term["definition"]}"'
+        return {
+            "key": f"concept:{term['id']}",
+            "source_type": "nhgri_glossary",
+            "content": (f"Término del glosario del NHGRI (Talking Glossary) {name}. {text} "
+                        f"Fuente: NHGRI Talking Glossary, {version}."),
+            "citation": f"NHGRI Talking Glossary: {name}. Courtesy: National Human Genome Research Institute.",
+            "url": term.get("url_es") or term.get("url"),
+            "data": term,
+        }
+
+    kind = term.get("classification", "")
+    label = f"«{term['name']}» ({kind.replace('_', ' ')})" if kind else f"«{term['name']}»"
+    definition_type = term.get("definition_type")
+    if definition_type == "delegated":
+        references = ", ".join(term.get("references") or []) or NOT_REPORTED
+        text = (f"ClinVar no define la clasificación {label}: indica que se usa según otra "
+                f'norma: "{term["definition"]}" Referencias de esa norma: {references}.')
+    elif definition_type == "aggregate_rule":
+        conditions = "; ".join(term.get("applies_when") or []) or NOT_REPORTED
+        text = (f"Clasificación de ClinVar {label} para un registro con varias clasificaciones "
+                f'enviadas: "{term["definition"]}" Se asigna cuando: {conditions}.')
+    else:
+        text = f'Clasificación de ClinVar {label}. Descripción de ClinVar (en inglés): "{term["definition"]}"'
+    return {
+        "key": f"concept:{term['id']}",
+        "source_type": "clinvar_docs",
+        "content": f"{text} Fuente: ClinVar, Representation of classifications, revisión {version}.",
+        "citation": f"ClinVar, Representation of classifications (revisión {version}): {term['name']}.",
+        "url": term.get("url"),
+        "data": term,
     }
 
 

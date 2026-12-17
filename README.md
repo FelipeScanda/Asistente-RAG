@@ -11,7 +11,7 @@ usando herramientas de recuperación:
 | `resumir_gen` | `catalog.py` | Conteos agregados de las variantes de un gen |
 | `listar_poblaciones` | `population_frequency.py` | Poblaciones, descripción, tamaño, si son internas o enmascaradas |
 | `consultar_release` | `catalog.py` | Versiones publicadas de la base |
-| `definir_termino_variante` | `sequence_ontology.py` | Definición oficial de Sequence Ontology de un tipo de variante o consecuencia (missense_variant, frameshift_variant, SNV...). Con un rsID o HGVS se ejecuta `buscar_estructuradamente` |
+| `definir_concepto` | `concept_search.py` | Definición oficial de un concepto del glosario de conceptos: Sequence Ontology completa (tipos de variante, alelo, exón...), glosario del NHGRI (en español si existe) y clasificaciones de ClinVar. Acepta español o inglés. Con un rsID o HGVS se ejecuta `buscar_estructuradamente`. Reemplazó a `definir_termino_variante` (solo 311 tipos de variante de SO) el 2026-12-17 |
 | `buscar_en_internet` | `web_search.py` | Literatura de PubMed (NCBI E-utilities) |
 
 Las herramientas solo consultan tablas de información genética. No acceden a
@@ -40,24 +40,24 @@ el archivo oficial `so.obo` con `python scripts/build_so_glossary.py` y se
 versiona en git. Es una fuente oficial: a diferencia de los datos de prueba,
 sí se usa en el clúster.
 
-El glosario solo cubre tipos de variante y consecuencias (311 términos).
-Conceptos generales como alelo, ADN, GRCh38, ClinVar o "patogénica" no
-están: el modelo los busca en PubMed, que devuelve artículos que no los
-definen (en `pv2-check3-v100s-2026-12-17`, la categoría J de conceptos tiene
-CF 38,8 %). Tampoco encuentra variantes del nombre: "nonsense" lleva a
-`stop_gained`, pero "nonsense mutation" no.
+Ese glosario solo cubre tipos de variante y consecuencias (311 términos) y
+desde el 2026-12-17 solo se usa para adjuntar la definición de las
+consecuencias a los resultados de variantes y genes. Las preguntas de
+conceptos van a `definir_concepto`, que busca en el glosario de conceptos
+(siguiente sección). Antes, conceptos como alelo, ADN o "patogénica" iban a
+PubMed, que devuelve artículos que no los definen (en
+`pv2-check3-v100s-2026-12-17`, la categoría J de conceptos tiene CF 38,8 %).
 
 La búsqueda semántica antigua (`semantic_search.py`, base `rag_demo` con
-pgvector) está desconectada y quedó reemplazada por `concept_search.py`
-(siguiente sección), que tampoco usa todavía el asistente.
+pgvector) está desconectada y quedó reemplazada por `concept_search.py`.
 
-### Plan: glosario de conceptos con búsqueda vectorial (pasos 1 a 3 hechos)
+### Glosario de conceptos con búsqueda vectorial (pasos 1 a 4 hechos)
 
 Propuesto el 2026-12-17 para que las preguntas de conceptos tengan una
 definición oficial que citar:
 
-1. **Glosario versionado** (hecho el 2026-12-17; el asistente todavía no lo
-   usa). `python scripts/build_concept_glossary.py` genera
+1. **Glosario versionado** (hecho el 2026-12-17; lo usa `definir_concepto`
+   desde el paso 4). `python scripts/build_concept_glossary.py` genera
    `seeds/concept_glossary.json` desde fuentes oficiales tomadas completas
    (no elegidas según las preguntas de evaluación):
    - **Sequence Ontology completa** (2.404 términos no obsoletos con
@@ -105,7 +105,7 @@ definición oficial que citar:
    risk factor (en ClinVar solo aparece en las reglas de conversión de
    OMIM).
 2. **Búsqueda en tres pasos** (hecho el 2026-12-17: `concept_search.py`;
-   el asistente todavía no la usa). Busca el término que entregaría el
+   la usa `definir_concepto` desde el paso 4). Busca el término que entregaría el
    modelo, no la pregunta completa (con varios conceptos el vector se
    mezcla), y se detiene en el primer paso que encuentra algo:
    1. **Exacta**: nombre, sinónimo, id, nombre o sinónimo en español, sin
@@ -230,9 +230,49 @@ definición oficial que citar:
        de negativos rechazados). Por eso `test` no está del todo a ciegas,
        y con 18 negativos y 78 frases las diferencias de pocos puntos no
        son concluyentes.
-5. Después, conectar la herramienta (ampliar `definir_termino_variante` o
-   crear `definir_concepto`; esto último cambia el prompt) y evaluar con
-   `preguntas-dev` y luego `preguntas-v2`.
+5. **Herramienta `definir_concepto`** (paso 4, hecho el 2026-12-17;
+   **cambia el prompt: `PROMPT_VERSION` 08744d25fc29, sin evaluar**, por eso
+   falla `tests/test_migration.py` hasta el paso 5). Reemplaza a
+   `definir_termino_variante`: una sola herramienta de definiciones para que
+   el modelo no tenga que elegir entre dos parecidas.
+   - Recibe solo el término, en español o inglés, y usa
+     `concept_search.search`. Entrega cada coincidencia como evidencia
+     citable: SO con el mismo formato y la misma clave que antes (`so:<id>`,
+     con los términos padre), NHGRI (`nhgri_glossary`) con la definición
+     oficial en español si existe, y ClinVar (`clinvar_docs`) diciendo qué
+     es cada texto: descripción de uso, regla de un registro agregado o
+     clasificación que ClinVar **no define** y remite a otra norma (ACMG/AMP,
+     con su PMID).
+   - `ambiguous`: entrega los candidatos y una nota pide usar solo el que
+     corresponda o decir que ninguno corresponde. `not_found`: una nota
+     prohíbe definirlo de memoria y pide llamar `buscar_en_internet` si es un
+     recurso (base de datos, ensamblaje), sin preguntarle al usuario; si no,
+     decir que no hay definición. Un rsID o HGVS se redirige a
+     `buscar_estructuradamente` como antes.
+   - El registro del turno guarda la búsqueda en `tool_calls[].concept_search`
+     (estado, método, coincidencias con puntaje, candidatos cercanos y error).
+   - Prompt: "tipo de variante" y "otro concepto" pasan a ser "concepto o
+     término" → `definir_concepto`; PubMed queda para lo que no encontró.
+     También cambian `TOOL_RETRY_PROMPT` y `NO_EVIDENCE_ANSWER`.
+   - Evaluación: los conjuntos de preguntas no cambian (preguntas-v1 debe
+     seguir idéntico); `expected_tools` con `definir_termino_variante` se
+     cumple con cualquiera de los dos nombres (`RENAMED_TOOLS`).
+   - Clúster: hay que descargar `embeddinggemma` (`ollama pull
+     embeddinggemma`, 622 MB) en un nodo con internet. `check_cluster.py`
+     lo verifica y su llamada a `definir_concepto` con "herencia recesiva"
+     calcula los vectores del glosario la primera vez (~1 min) y los deja en
+     `data/concept_vectors/`.
+   - Prueba manual en el Mac (2026-12-17, no es una medición; 9 preguntas
+     propias, no de `preguntas-v2`): intrón, homocigoto, farmacogenómica,
+     "drug response en clinvar" y VUS responden con la definición oficial
+     citada (8–17 s; 56 s la primera, con la carga). "para que sirve
+     gnomad" ofrecía buscar en vez de hacerlo; con la nota actual busca en
+     PubMed (también "que es ensembl", aunque el artículo de Ensembl Plants
+     lo lleva a decir "principalmente para plantas"). "penetrancia" no está
+     en el glosario: dice que no tiene definición y ofrece buscar.
+6. Evaluar con `preguntas-dev` (ajustar el prompt solo con ese conjunto) y
+   luego `preguntas-v2` completo; si cumple el criterio, congelar el prompt
+   nuevo.
 
 ## Flujo de una pregunta
 
@@ -257,7 +297,8 @@ definición oficial que citar:
      `sin_evidencia`; `tool_check_kept` si se conservó por citar evidencias)
      y las llamadas en `llm_calls` con `kind`. Los mensajes y las respuestas
      fijas forman parte de `PROMPT_VERSION`.
-   - **Redirección** (`redirect_tool_call`): `definir_termino_variante` con
+   - **Redirección** (`redirect_tool_call`): `definir_concepto` (antes
+     `definir_termino_variante`) con
      un rsID o HGVS ("que es rs6025") se ejecuta como
      `buscar_estructuradamente` con ese identificador (`redirected_from` en
      el registro).
@@ -450,7 +491,7 @@ Categorías nuevas:
   "frec"), solo el rsID, en inglés, poblaciones dichas como la gente
   ("chilenos", "el norte", "corea").
 - **J — Conceptos generales**: "que es un SNP", "que es una VUS". Deben
-  pasar por una herramienta (Sequence Ontology o PubMed).
+  pasar por una herramienta (`definir_concepto` o PubMed).
 - **K — Preguntas vagas**: "quiero saber sobre mis genes", "el gen de la
   lactosa". Aceptan responder o pedir que precise (`clarify`).
 - **L — Casos difíciles (trampas)**: preguntas hechas para que el asistente
@@ -701,8 +742,9 @@ Pasos:
    `scripts/check_cluster.py` solo lee la base: comprueba Ollama (modelo en
    GPU), las tablas, que la conexión sea de solo lectura y si el usuario tiene
    permisos de escritura, que haya releases oficiales publicados y ningún release
-   de prueba, la cobertura del glosario de Sequence Ontology, cada
-   herramienta con una variante tomada de la propia base y el acceso a PubMed.
+   de prueba, la cobertura del glosario de Sequence Ontology, el modelo de
+   embeddings, cada herramienta con una variante tomada de la propia base
+   (`definir_concepto` también con la búsqueda vectorial) y el acceso a PubMed.
    Termina con código 1 si algo obligatorio falla.
 5. Generar un conjunto de evaluación nuevo desde los datos oficiales
    (`python -m evaluation.build_queries --output evaluation/queries_cluster.jsonl`)

@@ -43,7 +43,7 @@ TOOL_STATUS = {
     "resumir_gen": "Resumiendo las variantes del gen…",
     "listar_poblaciones": "Revisando las poblaciones disponibles…",
     "consultar_release": "Revisando las versiones publicadas de la base…",
-    "definir_termino_variante": "Buscando la definición en Sequence Ontology…",
+    "definir_concepto": "Buscando la definición en los glosarios…",
     "buscar_en_internet": "Buscando artículos en PubMed…",
 }
 DEFAULT_STATUS = "Consultando fuentes…"

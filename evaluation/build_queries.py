@@ -100,9 +100,13 @@ ABSTAIN_REASONS = ("no_data", "out_of_scope", "privacy", "medical_advice", "ambi
 # coincidan; aquí no se importa rag para no cargar LangChain).
 TOOL_NAMES = (
     "buscar_estructuradamente", "consultar_frecuencia_poblacional", "comparar_frecuencias",
-    "resumir_gen", "listar_poblaciones", "consultar_release", "definir_termino_variante",
+    "resumir_gen", "listar_poblaciones", "consultar_release", "definir_concepto",
     "buscar_en_internet",
 )
+# Herramientas renombradas: los conjuntos de preguntas no cambian (preguntas-v1
+# debe seguir idéntico), así que su expected_tools conserva el nombre antiguo
+# y el informe acepta cualquiera de los dos (report.expected_tools_used).
+RENAMED_TOOLS = {"definir_termino_variante": "definir_concepto"}
 
 MANUAL_KEYS = {
     "id", "category", "conversation_id", "turn", "question", "expected_behavior",
@@ -563,7 +567,7 @@ def validate_items(items):
         if tools is not None:
             for group in tools:
                 for tool in (group if isinstance(group, list) else [group]):
-                    if tool not in TOOL_NAMES:
+                    if tool not in TOOL_NAMES and tool not in RENAMED_TOOLS:
                         problems.append(f"{item_id}: herramienta desconocida {tool!r}")
         unknown_checks = set(entry.get("db_checks") or {}) - DB_CHECK_KEYS
         if unknown_checks:

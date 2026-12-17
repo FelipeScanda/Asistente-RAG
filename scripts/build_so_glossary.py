@@ -3,7 +3,9 @@
 El asistente definía términos como "missense" o "frameshift" con su
 conocimiento interno. Este script extrae las definiciones oficiales de SO
 para que la herramienta ``definir_termino_variante`` las entregue como
-evidencia citable.
+evidencia citable. Desde el 2026-12-17 las definiciones las entrega
+``definir_concepto`` (glosario de conceptos); este glosario solo se usa para
+adjuntar la definición de las consecuencias a los resultados de variantes.
 
 Se conservan los términos que descienden de:
 
