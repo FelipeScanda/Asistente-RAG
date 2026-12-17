@@ -51,16 +51,59 @@ La búsqueda semántica (`semantic_search.py`, base antigua `rag_demo`) está
 desconectada. El plan es retomarla para el glosario de conceptos (siguiente
 sección).
 
-### Plan: glosario de conceptos con búsqueda vectorial (no implementado)
+### Plan: glosario de conceptos con búsqueda vectorial (paso 1 hecho)
 
 Propuesto el 2026-12-17 para que las preguntas de conceptos tengan una
 definición oficial que citar:
 
-1. **Glosario versionado**, generado por un script desde fuentes oficiales
-   tomadas completas (no elegidas según las preguntas de evaluación):
-   Sequence Ontology ampliada (alelo, gen, cromosoma, exón, intrón,
-   genoma), las categorías de significancia clínica de ClinVar y un glosario
-   general (por ejemplo el del NHGRI; licencia por confirmar).
+1. **Glosario versionado** (hecho el 2026-12-17; el asistente todavía no lo
+   usa). `python scripts/build_concept_glossary.py` genera
+   `seeds/concept_glossary.json` desde fuentes oficiales tomadas completas
+   (no elegidas según las preguntas de evaluación):
+   - **Sequence Ontology completa** (2.404 términos no obsoletos con
+     definición, versión 2026-08-07; CC BY 4.0): además de los tipos de
+     variante, alelo, gen, exón, intrón, genoma, codón, haplotipo, etc.
+   - **NHGRI Talking Glossary** (226 términos, 217 con su versión oficial
+     en español; dominio público, NHGRI pide reconocimiento): herencia
+     autosómica dominante, variante patogénica, VUS, secuencia de
+     referencia del genoma humano, farmacogenómica, etc. Solo se guarda la
+     sección "Definition", no la "Narration".
+   - **ClinVar, "Representation of classifications"** (28 términos,
+     revisión 2025-08-15; dominio público de NCBI/NLM, se pide
+     reconocimiento): las tablas de clasificaciones germinales y somáticas,
+     más los términos con nombre propio de los registros agregados
+     ("Conflicting classifications of pathogenicity" y "… of
+     oncogenicity"). La página tiene una verificación anti-bots que el
+     script no elude: se lee de una copia guardada a mano desde un
+     navegador (`--clinvar-html`, por omisión `data/clinvar_clinsig.html`,
+     no versionada). Sin ese archivo el glosario sale sin ClinVar, con un
+     aviso; si el archivo no es la página (por ejemplo, la verificación) o
+     cambió su estructura, el script aborta.
+
+   Cada término indica su fuente, su URL y (en `sources`) la licencia y la
+   versión. Las páginas del NHGRI se guardan en `data/nhgri_cache` (no
+   versionado; ~16 min la primera vez, con 2 s entre páginas) y
+   `--offline` regenera el mismo archivo sin red. genome.gov responde 503
+   fijo en dos páginas (`Next-Generation-DNA-Sequencing` y la versión en
+   español de `Chromatin`): se excluyen y quedan en
+   `sources.NHGRI.unavailable`; si falla el índice, el script aborta. Se
+   excluyen también las páginas repetidas y las que indican derechos de
+   terceros (ninguna en la versión actual).
+
+   Cada término tiene un `definition_type`: `definition` (SO y NHGRI),
+   `usage` (ClinVar describe el uso: drug response, protective,
+   association, Affects…), `delegated` (ClinVar no lo define y remite a
+   otra norma, enlazada en `references`: Pathogenic, Benign, Likely
+   pathogenic… → ACMG/AMP, PMID 25741868) o `aggregate_rule` (registros
+   agregados, con las combinaciones en `applies_when`). La distinción
+   importa para la etapa 4: "ClinVar usa Pathogenic según ACMG/AMP" no es
+   una definición de patogénico. Se excluyen las filas con citas textuales
+   largas de otra fuente (VUS-high/mid/low cita la guía ACMG).
+
+   Huecos que quedan: ninguna fuente define benigna, probablemente benigna
+   ni probablemente patogénica (NHGRI define variante patogénica y VUS), ni
+   risk factor (en ClinVar solo aparece en las reglas de conversión de
+   OMIM).
 2. **Búsqueda en tres pasos** del término que entrega el modelo: exacta o
    por sinónimo, aproximada (guiones, "mutation", plurales) y, solo si
    fallan, vectorial. La búsqueda vectorial no se hace sobre la pregunta
