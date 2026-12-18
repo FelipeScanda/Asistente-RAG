@@ -69,7 +69,7 @@ Todas, salvo `/v1/health`, exigen `Authorization: Bearer <clave>`.
 | Campo | Contenido |
 |---|---|
 | `answer` | Respuesta oficial, con "Referencias", "Fuentes consultadas" o "Artículos encontrados en PubMed" agregadas por el código |
-| `citations` | Evidencias citadas: `id` (el `[n]` del texto), `source_type`, `citation`, `url` (o `null`) |
+| `citations` | Evidencias citadas: `id` (el `[n]` del texto), `source_type`, `citation`, `url` (o `null`). `source_type`: `genomia_variant`, `genomia_frequency`, `genomia_comparison`, `genomia_population`, `genomia_gene_summary`, `genomia_release`, `pubmed` y, para definiciones, `sequence_ontology` (también adjunta a los resultados de variantes y genes), `nhgri_glossary` o `clinvar_docs` (de `definir_concepto`) |
 | `notices` | Avisos de privacidad (frecuencias de genomas enmascarados). **Mostrarlos al usuario** |
 | `tools` | Herramientas que se ejecutaron |
 | `model`, `prompt_version` | Modelo y versión del prompt que respondieron |

@@ -2,9 +2,10 @@
 
 El glosario (``seeds/so_variant_terms.json``) lo genera
 ``scripts/build_so_glossary.py`` a partir del archivo oficial ``so.obo``.
-Permite que el asistente defina términos como missense_variant o
-frameshift_variant con una fuente citable en lugar de su conocimiento
-interno.
+Desde el 2026-12-17 solo se usa para adjuntar la definición oficial de las
+consecuencias (missense_variant, frameshift_variant...) a los resultados de
+variantes y genes (``glossary_for``). Las preguntas de conceptos las responde
+``definir_concepto`` con el glosario de conceptos (``concept_search.py``).
 
 La búsqueda acepta el nombre del término (missense_variant), sus sinónimos
 oficiales (missense, nonsense), el identificador (SO:0001583) y variantes de

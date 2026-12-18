@@ -1,9 +1,10 @@
-"""Búsqueda semántica con nomic-embed-text y pgvector (PENDIENTE, desconectada).
+"""Búsqueda semántica con nomic-embed-text y pgvector (HEREDADA, desconectada).
 
-Código heredado que se retomará al implementar la búsqueda semántica. Hoy no
-lo usa el agente: consulta la tabla ``variants`` de la base antigua
-``rag_demo`` y tiene la configuración escrita en el código. Antes de
-conectarlo habrá que adaptarlo a la base GenomIA y a ``config.py``.
+Código heredado que no usa el agente: consulta la tabla ``variants`` de la
+base antigua ``rag_demo`` y tiene la configuración escrita en el código. La
+búsqueda semántica que sí usa el asistente es ``concept_search.py``
+(glosario de conceptos, vectores en memoria con ``embeddinggemma``, sin
+pgvector ni escrituras en ninguna base), desde el 2026-12-17.
 """
 
 import requests

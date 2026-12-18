@@ -46,7 +46,8 @@ consecuencias a los resultados de variantes y genes. Las preguntas de
 conceptos van a `definir_concepto`, que busca en el glosario de conceptos
 (siguiente sección). Antes, conceptos como alelo, ADN o "patogénica" iban a
 PubMed, que devuelve artículos que no los definen (en
-`pv2-check3-v100s-2026-12-17`, la categoría J de conceptos tiene CF 38,8 %).
+`pv2-check3-v100s-2026-12-17`, la categoría J de conceptos tiene CF 38,8 %;
+con `definir_concepto`, en `pv2-concepto-v100s-2026-12-17`, 69,5 %).
 
 La búsqueda semántica antigua (`semantic_search.py`, base `rag_demo` con
 pgvector) está desconectada y quedó reemplazada por `concept_search.py`.
@@ -258,7 +259,8 @@ definición oficial que citar:
      seguir idéntico); `expected_tools` con `definir_termino_variante` se
      cumple con cualquiera de los dos nombres (`RENAMED_TOOLS`).
    - Clúster: hay que descargar `embeddinggemma` (`ollama pull
-     embeddinggemma`, 622 MB) en un nodo con internet. `check_cluster.py`
+     embeddinggemma`, 622 MB) en un nodo con internet (hecho; las corridas
+     `pdev-concepto2` y `pv2-concepto` lo usaron en la V100S). `check_cluster.py`
      lo verifica y su llamada a `definir_concepto` con "herencia recesiva"
      calcula los vectores del glosario la primera vez (~1 min) y los deja en
      `data/concept_vectors/`.
@@ -500,7 +502,15 @@ python -m evaluation.report speed evaluation/runs/<base> evaluation/runs/<otra> 
 - Las consultas se generan desde la base con plantillas (categorías A–F y H);
   las de fuera de alcance (G) están en `evaluation/manual_queries.json`.
 - Las tareas del juez son a ciegas: ids anónimos y sin la conducta esperada.
-- `evaluation/runs/` no se versiona.
+- `evaluation/runs/` está en `.gitignore`; las corridas de referencia se
+  versionan con `git add -f` (sin `judge/pending.json` ni
+  `judge/reused.jsonl`, que son archivos de trabajo). Las del glosario de
+  conceptos son `pdev-concepto2-v100s-2026-12-17` y
+  `pv2-concepto-v100s-2026-12-17`.
+- `run.json` registra la configuración de `definir_concepto`
+  (`concept_search`: modelo de embeddings, umbral, margen y sha256 del
+  glosario). Antes de la primera pregunta, `run_queries` calcula o carga los
+  vectores del glosario para que ese tiempo no se sume a la latencia.
 
 ### Conjuntos de preguntas: preguntas-v1, preguntas-v2 y preguntas-dev
 
@@ -768,7 +778,8 @@ Pasos:
 1. Copiar el repositorio a `/mnt/beegfs/home/fscanda/RAG-demo/` y preparar el
    entorno Python 3.11 (`~/software/rag-env`, de micromamba o venv) con
    `pip install -r requirements.txt`. `genomia.sbatch` acepta ambos tipos.
-2. Descargar los modelos con `ollama pull qwen3:8b` en un nodo con internet
+2. Descargar los modelos con `ollama pull qwen3:8b` y `ollama pull
+   embeddinggemma` (para `definir_concepto`) en un nodo con internet
    (los nodos de cómputo pueden no tenerlo) y, si corresponde, definir
    `OLLAMA_MODELS`.
 3. Crear `.env` desde `.env.example` con la conexión a la base **oficial**

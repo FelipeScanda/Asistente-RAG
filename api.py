@@ -273,10 +273,12 @@ class Question(BaseModel):
 class Citation(BaseModel):
     id: int = Field(description="Número [n] citado en la respuesta.")
     source_type: str | None = Field(
-        description="genomia_variant, genomia_frequency, pubmed, sequence_ontology, ...",
+        description=("genomia_variant, genomia_frequency, genomia_comparison, genomia_population, "
+                     "genomia_gene_summary, genomia_release, pubmed, sequence_ontology, "
+                     "nhgri_glossary o clinvar_docs."),
     )
     citation: str | None = Field(description="Referencia que se muestra al usuario.")
-    url: str | None = Field(description="Enlace verificado por el código (PubMed, SO) o null.")
+    url: str | None = Field(description="Enlace verificado por el código (PubMed, SO, NHGRI, ClinVar) o null.")
 
 
 class TurnResponse(BaseModel):
