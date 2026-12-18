@@ -767,6 +767,27 @@ pero sigue dejando su razonamiento con `</think>` en la respuesta y tardó
 62,1 s en la pregunta de prueba, por lo que sigue descartado. La V100S y la
 A100 no siempre están libres: el asistente no debe depender de ellas.
 
+**qwen3:14b en la V100S (2026-12-18, `pdev-qwen3-14b-v100s-2026-12-18`,
+solo `preguntas-dev`):** mismo código, prompt `08744d25fc29` y glosario que
+`pdev-salidas-v100s-2026-12-17`; cambia solo el modelo (chat y LangExtract).
+Cabe entero en la GPU (11,0 GiB), apaga el razonamiento y no deja `</think>`.
+
+| Corrida | CR | CF | RA | F1 abst. | Media / mediana | Escritura |
+|---|---|---|---|---|---|---|
+| qwen3:8b (`pdev-salidas`) | 90,9 % | 88,8 % | 96,3 % | 95,7 % | 8,9 s / 7,2 s | 39,1 tokens/s |
+| qwen3:14b (`pdev-qwen3-14b`) | 91,7 % | 82,7 % | 92,6 % | 87,5 % | 8,8 s / 7,3 s | 32,4 tokens/s |
+
+La latencia no sube porque escribe respuestas más cortas (219 frente a 269
+tokens por pregunta). No mejora la calidad: llama herramientas en 36 de 54
+preguntas (qwen3:8b en 44) y, en vez de buscar, pide precisar ("el gen ese de
+la obesidad", "la de PCSK9"); la comprobación de herramientas convierte eso en
+"no respondo de memoria" (K-002, K-003 y M-04-T2 fallan en RA). Sigue
+agregando datos de memoria (nombres completos de genes, glosas de
+significancia, "GRCh38 es la versión más reciente"). Mejora K-001 (pide
+precisar en vez de definir el ADN) y dice menos "un solo nucleótido". El
+prompt se ajustó con qwen3:8b, lo que puede desfavorecer a otro modelo. Se
+descarta sin correr `preguntas-v2`.
+
 ### Prompt congelado
 
 El prompt vigente es la versión `08744d25fc29` (2026-12-17, tag git
