@@ -24,7 +24,7 @@ from config import SO_GLOSSARY_PATH
 MAX_TERMS = 3
 MAX_SUGGESTIONS = 5
 # Máximo de definiciones adjuntas a un resultado (limita el contexto).
-MAX_GLOSSARY_TERMS = 4
+MAX_GLOSSARY_TERMS = 5
 # Prefijos que el modelo suele anteponer ("variante missense", "variant_...").
 LEADING_WORDS = ("variante_de_", "variante_", "variant_")
 

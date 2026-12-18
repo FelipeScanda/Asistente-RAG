@@ -228,7 +228,9 @@ class NewToolTests(unittest.TestCase):
             payload = rag.run_tool(tool_call("buscar_estructuradamente", {"gen": "X"}))
 
         self.assertEqual(
-            [item["key"] for item in payload["glossary"]], ["so:SO:0001583", "so:SO:0001587"],
+            [item["key"] for item in payload["glossary"]],
+            # Consecuencias y, al final, el tipo de variante (SNV).
+            ["so:SO:0001583", "so:SO:0001587", "so:SO:0001483"],
         )
         registry = rag.EvidenceRegistry(1000, 8000)
         delivered, _ = registry.add_all(payload["evidence"])
@@ -339,9 +341,11 @@ class NewToolTests(unittest.TestCase):
 
     def test_condition_without_results_suggests_similar(self):
         with mock.patch("rag.search_structured", return_value=({"condition": "x"}, [])), \
-                mock.patch("rag.similar_conditions", return_value=["Cond A", "Cond B"]):
+                mock.patch("rag.similar_conditions", return_value=["Cond A", "Cond B"]), \
+                mock.patch("rag.similar_conditions_by_vector", return_value=["Cond B", "Cond C"]):
             payload = rag.run_tool(tool_call("buscar_estructuradamente", {"condicion": "x"}))
-        self.assertIn("Condiciones parecidas en la base: Cond A; Cond B", payload["notes"][0])
+        # Primero las de vectores, luego las de texto, sin repetir.
+        self.assertIn("Condiciones parecidas en la base: Cond B; Cond C; Cond A", payload["notes"][0])
 
     def test_tools_work_without_question_text(self):
         with mock.patch("rag.search_population_frequencies", return_value=({}, [])) as search:

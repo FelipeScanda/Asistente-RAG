@@ -27,6 +27,18 @@ import re
 
 NOT_REPORTED = "no informado"
 
+# Aminoácidos en código de una letra (notación HGVS p.) → (tres letras, nombre).
+AMINO_ACIDS = {
+    "A": ("Ala", "alanina"), "R": ("Arg", "arginina"), "N": ("Asn", "asparagina"),
+    "D": ("Asp", "ácido aspártico"), "C": ("Cys", "cisteína"), "Q": ("Gln", "glutamina"),
+    "E": ("Glu", "ácido glutámico"), "G": ("Gly", "glicina"), "H": ("His", "histidina"),
+    "I": ("Ile", "isoleucina"), "L": ("Leu", "leucina"), "K": ("Lys", "lisina"),
+    "M": ("Met", "metionina"), "F": ("Phe", "fenilalanina"), "P": ("Pro", "prolina"),
+    "S": ("Ser", "serina"), "T": ("Thr", "treonina"), "W": ("Trp", "triptófano"),
+    "Y": ("Tyr", "tirosina"), "V": ("Val", "valina"),
+}
+PROTEIN_SUBSTITUTION = re.compile(r"^p\.\(?([A-Z])(\d+)([A-Z*=])\)?$")
+
 
 def _value(value):
     """Representa valores vacíos de forma explícita para el LLM."""
@@ -75,6 +87,37 @@ def _conditions_text(conditions):
     return ", ".join(f"«{name}»" for name in names) or None
 
 
+def protein_change_text(change):
+    """Traduce un cambio proteico de una letra (p.E504K) a palabras.
+
+    El modelo traducía los aminoácidos de memoria ("cambia glutamato por
+    lisina"); el juez lo marcaba sin respaldo y a veces era incorrecto. Esta
+    traducción es una tabla fija (código de una letra de la IUPAC), no
+    conocimiento del modelo. Devuelve el texto original si no es una
+    sustitución simple.
+    """
+
+    match = PROTEIN_SUBSTITUTION.match(str(change or "").strip())
+    if not match:
+        return change
+    ref, position, alt = match.groups()
+    if ref not in AMINO_ACIDS:
+        return change
+    ref3, ref_name = AMINO_ACIDS[ref]
+    if alt == "*":
+        meaning = f"{ref_name} en la posición {position} pasa a un codón de término (stop)"
+        alt3 = "Ter"
+    elif alt in ("=", ref):
+        meaning = f"{ref_name} en la posición {position} no cambia (cambio sinónimo)"
+        alt3 = ref3
+    elif alt in AMINO_ACIDS:
+        alt3, alt_name = AMINO_ACIDS[alt]
+        meaning = f"{ref_name} en la posición {position} cambia a {alt_name}"
+    else:
+        return change
+    return f"{change} (p.{ref3}{position}{alt3}: {meaning})"
+
+
 def _annotation_text(annotation, include_allele=True):
     """Describe una anotación mostrando solo los campos con valor."""
 
@@ -83,7 +126,7 @@ def _annotation_text(annotation, include_allele=True):
         ("gen", annotation.get("gene_symbol")),
         ("transcrito", annotation.get("transcript_id")),
         ("HGVS", annotation.get("hgvs")),
-        ("cambio proteico", annotation.get("protein_change")),
+        ("cambio proteico", protein_change_text(annotation.get("protein_change"))),
         ("consecuencia", annotation.get("consequence")),
         ("significancia clínica", annotation.get("clinical_significance")),
         ("condiciones", _conditions_text(annotation.get("conditions"))),
@@ -102,6 +145,19 @@ def _frequency_text(frequency):
         return NOT_REPORTED
     number = round(float(frequency), 4)
     return f"{number:.4f} ({number * 100:.2f} %)"
+
+
+def _rest_text(frequency):
+    """Lo que suman los demás alelos, para no leer "más común" al revés.
+
+    El modelo decía que un alelo de 28 % era "más común que el de
+    referencia"; la resta la hace el código.
+    """
+
+    if frequency is None:
+        return ""
+    rest = round(1 - float(frequency), 4)
+    return f" (los demás alelos de esta posición, incluido el de referencia, suman {rest * 100:.2f} %)"
 
 
 def _placement_lines(placements):
@@ -205,6 +261,10 @@ def variant_evidence(row):
 
     if not annotations:
         lines.append("Sin anotaciones de gen, consecuencia ni significancia clínica.")
+    elif not any(a.get("gene_symbol") for a in annotations):
+        # Sin esta frase el modelo completaba el gen de memoria (rs1333049 →
+        # "PHF1", inventado).
+        lines.append("Gen: ninguna anotación de la base asigna un gen a esta variante.")
 
     citation = f"Base GenomIA: variante {label}"
     if sources:
@@ -267,7 +327,8 @@ def frequency_evidence(row):
     content = (
         f"Frecuencia alélica de la variante {label} en la población {population}. "
         f"Alelo {_value(row.get('allele'))}: frecuencia alélica (proporción de copias "
-        f"del alelo, no de personas) {_frequency_text(row.get('allele_frequency'))}; "
+        f"del alelo, no de personas) {_frequency_text(row.get('allele_frequency'))}"
+        f"{_rest_text(row.get('allele_frequency'))}; "
         f"copias del alelo observadas (allele_count): {_value(row.get('allele_count'))}; "
         f"alelos totales analizados (allele_number): {_value(row.get('allele_number'))}; "
         f"individuos analizados (sample_count): {_value(row.get('sample_count'))}; "

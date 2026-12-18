@@ -349,14 +349,51 @@ definición oficial que citar:
      variantes patogénicas de HBB hay?"), repite la búsqueda sin la condición
      y una nota le pide al modelo usar esas variantes solo si el usuario no
      nombró la enfermedad. Con solo una significancia no se relaja.
+   - **Condiciones por vectores** (`condition_search.py`): si una búsqueda
+     por condición no encuentra nada, las condiciones parecidas que se
+     sugieren al modelo incluyen, antes que las de texto (hasta 6 en total),
+     las más cercanas por vectores (`embeddinggemma`, vectores de los nombres de condición
+     publicados, en memoria y con caché en `data/concept_vectors/`; solo
+     lectura). "fatty liver" → Hepatic steatosis, NAFLD1. Si
+     `definir_concepto` no encuentra el término pero hay condiciones
+     parecidas ("intolerancia a la lactosa" no es un concepto del glosario),
+     la nota le pide buscarlas con `buscar_estructuradamente`. Solo sugiere:
+     el modelo elige el nombre exacto. Umbral 0,40 (`THRESHOLDS`), elegido
+     con 18 frases propias, no de los conjuntos de evaluación: las
+     coincidencias correctas quedaron entre 0,40 y 0,58 y las equivocadas
+     bajo 0,38. Limitación medida: las tildes importan ("hígado graso" 0,51,
+     "higado graso" 0,35).
+   - **Gen como identificador**: si `consultar_frecuencia_poblacional`
+     recibe un gen como `identificador` ("la de PCSK9"), muestra las
+     frecuencias de sus variantes con una nota (`gene_given_as_identifier`).
+     Si recibe una `poblacion`, una nota le recuerda que no la presente como
+     otro grupo (pueblo, etnia, país o región) que el usuario haya pedido.
+   - Medido en `preguntas-dev` (`pdev-salidas-v100s-2026-12-17`, frente a
+     `pdev-concepto2`): CR 86,4 → 90,9 %, CF 86,1 → 88,8 %, RA 92,6 →
+     96,3 %, F1 88,0 → 95,7 %. La nota de poblaciones no evitó que "aymaras"
+     se respondiera con SYN_CHL_SUR. Después de esa corrida, las
+     sugerencias por vectores van primero: con las de texto primero,
+     "non-alcoholic fatty liver disease" llenaba la lista con condiciones
+     que solo comparten "disease" y dejaba fuera Hepatic steatosis. En
+     `preguntas-v2` (`pv2-salidas-v100s-2026-12-17`, frente a
+     `pv2-concepto`): las 93 de `preguntas-v1` siguen cumpliendo el criterio
+     (CF 93,8 → 94,2 %, RA y F1 100 %); las 84 nuevas suben a CR 91,5 %,
+     CF 85,2 %, RA 91,7 % (antes 88,7 / 84,5 / 88,1 %). Ya no se inventa
+     gen para variantes sin anotación de gen.
 2. `evidence.py` convierte cada resultado en una evidencia numerada `[n]`
    (texto con campos etiquetados, cita y clave para deduplicar) y limita el
    texto que llega al LLM. Una variante multialélica se presenta como un solo
    registro, con sus anotaciones agrupadas por alelo. Los resultados de
    `buscar_estructuradamente` y `resumir_gen` adjuntan la definición breve de
-   Sequence Ontology de cada consecuencia presente (hasta 4), como evidencias
-   citables aparte: si el modelo explica qué es un missense_variant, lo hace
-   con la definición oficial y no con su conocimiento interno.
+   Sequence Ontology de cada consecuencia presente y, en
+   `buscar_estructuradamente`, la de SNV si hay variantes de ese tipo (hasta
+   5), como evidencias citables aparte: si el modelo explica qué es un
+   missense_variant o un SNV, lo hace con la definición oficial y no con su
+   conocimiento interno. Además, para que el modelo no complete datos de
+   memoria: el cambio proteico de una letra se traduce con una tabla fija
+   (p.E504K → p.Glu504Lys, ácido glutámico → lisina); una variante con
+   anotaciones pero sin gen lo dice ("ninguna anotación de la base asigna un
+   gen"); y cada frecuencia indica cuánto suman los demás alelos.
 3. El LLM responde citando `[n]`. `finalize_answer` elimina citas inválidas o
    a evidencias de otras preguntas y agrega la sección "Referencias" desde el
    código: el modelo no escribe referencias. Si la respuesta no cita nada,

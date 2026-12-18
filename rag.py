@@ -63,6 +63,7 @@ from population_frequency import (
     search_population_frequencies,
 )
 from search_variant import (
+    GENE_PATTERN,
     identifier_only,
     without_condition,
     normalize_explicit_filters,
@@ -70,6 +71,7 @@ from search_variant import (
     similar_conditions,
 )
 from concept_search import get_concept_index
+from condition_search import similar_conditions_by_vector
 from sequence_ontology import glossary_for
 from turn_log import append_turn
 from web_search import search_pubmed
@@ -463,7 +465,15 @@ def buscar_estructuradamente(
     # Sin resultados por condición: sugerimos nombres reales de la base para
     # que el modelo reintente con el texto exacto en vez de abstenerse.
     if not rows and filters.get("condition"):
-        suggestions = similar_conditions(filters["condition"])
+        # Por vectores (sinónimos, español: "fatty liver" → Hepatic
+        # steatosis) y por texto (mismas palabras). Primero las de vectores:
+        # con texto, una palabra genérica ("disease") llenaba la lista con
+        # condiciones sin relación y dejaba fuera la correcta
+        # (pdev-salidas-v100s-2026-12-17, "hígado graso").
+        suggestions = list(dict.fromkeys(
+            similar_conditions_by_vector(filters["condition"])
+            + similar_conditions(filters["condition"])
+        ))[:6]
         notes.append(
             f"No hay variantes con la condición '{filters['condition']}'. "
             + (f"Condiciones parecidas en la base: {'; '.join(suggestions)}. Si alguna "
@@ -483,8 +493,48 @@ def buscar_estructuradamente(
         [variant_evidence(row) for row in rows],
         notes=notes,
         total_matches=total_matches(rows),
-        glossary=consequence_glossary(consequences),
+        glossary=consequence_glossary(consequences + variant_type_labels(rows)),
     )
+
+
+def variant_type_labels(rows):
+    """Tipos de variante con definición inequívoca en SO, para adjuntarla.
+
+    El modelo explicaba "un SNV es un cambio de un solo nucleótido" sin
+    respaldo. Solo se adjunta SNV: el "indel" de la base no corresponde a un
+    único término de SO (el sinónimo "indel" de SO es delins, que exige
+    inserción y deleción a la vez).
+    """
+
+    return ["SNV"] if any(row.get("variant_type") == "SNV" for row in rows) else []
+
+
+# Las preguntas por un grupo que la base no tiene ("en mapuches") se
+# respondían con una cohorte regional sin aviso.
+POPULATION_SUBSTITUTION_NOTE = (
+    "Estas frecuencias son de la población indicada en cada evidencia. Si el usuario "
+    "pidió un grupo distinto (un pueblo, una etnia, un país o una región que no es "
+    "exactamente esta población), dile primero que la base no tiene ese grupo y que esta "
+    "población no lo representa."
+)
+
+
+def gene_given_as_identifier(explicit):
+    """Filtros por gen si el identificador es en realidad un gen de la base.
+
+    Solo si el identificador no es un rsID ni HGVS, no hay otro gen, ninguna
+    variante publicada tiene ese identificador y sí hay variantes publicadas
+    de un gen con ese símbolo. Devuelve ``None`` en los demás casos.
+    """
+
+    identifier = (explicit or {}).get("identifier")
+    if not identifier or "gene" in explicit or not GENE_PATTERN.fullmatch(identifier):
+        return None
+    if published_variant_exists(explicit):
+        return None
+    as_gene = {key: value for key, value in explicit.items() if key != "identifier"}
+    as_gene["gene"] = identifier.upper()
+    return as_gene if published_variant_exists(as_gene) else None
 
 
 def missing_variant_note(filters):
@@ -526,6 +576,16 @@ def consultar_frecuencia_poblacional(
     """
 
     explicit = normalize_explicit_filters(gene=gen, identifier=identificador)
+    notes = []
+    as_gene = gene_given_as_identifier(explicit)
+    if as_gene:
+        # "la de PCSK9": el modelo pasaba el gen como identificador y la
+        # herramienta respondía que la variante no existe.
+        explicit = as_gene
+        notes.append(
+            f"'{identificador}' es un gen, no una variante: se muestran las frecuencias de "
+            "sus variantes. Si el usuario se refería a una sola, pregúntale cuál."
+        )
     filters, rows = search_population_frequencies(
         consulta,
         population=poblacion,
@@ -533,7 +593,8 @@ def consultar_frecuencia_poblacional(
         explicit=explicit,
     )
     notice = build_privacy_notice(rows)
-    notes = []
+    if poblacion and rows:
+        notes.append(POPULATION_SUBSTITUTION_NOTE)
 
     # Si la variante no existe, lo decimos en vez de "no hay frecuencias".
     # Si la población pedida no tiene datos, informamos cuáles sí los tienen
@@ -699,13 +760,26 @@ def definir_concepto(termino: str) -> str:
             "definas con tu conocimiento."
         )
     elif result.status == "not_found":
-        notes.append(
-            f"'{term}' no está en los glosarios (Sequence Ontology, NHGRI ni ClinVar). No lo "
-            "definas con tu conocimiento. Si es una base de datos, un ensamblaje u otro "
-            "recurso, llama ahora buscar_en_internet con el término en inglés y la palabra "
-            "review, sin preguntarle al usuario si quiere que lo busques; si no, dile que no "
-            "tienes una definición."
-        )
+        # Un tema o enfermedad ("intolerancia a la lactosa") no es un concepto
+        # del glosario, pero puede estar en la base como condición de ClinVar
+        # con otro nombre ("Lactase persistence").
+        conditions = similar_conditions_by_vector(term)
+        if conditions:
+            notes.append(
+                f"'{term}' no está en los glosarios, pero la base tiene variantes con "
+                f"condiciones parecidas: {'; '.join(conditions)}. Si el usuario pregunta por "
+                "ese tema o enfermedad, llama ahora buscar_estructuradamente con condicion "
+                "igual al nombre exacto que corresponda, sin preguntarle. No lo definas con tu "
+                "conocimiento."
+            )
+        else:
+            notes.append(
+                f"'{term}' no está en los glosarios (Sequence Ontology, NHGRI ni ClinVar). No lo "
+                "definas con tu conocimiento. Si es una base de datos, un ensamblaje u otro "
+                "recurso, llama ahora buscar_en_internet con el término en inglés y la palabra "
+                "review, sin preguntarle al usuario si quiere que lo busques; si no, dile que no "
+                "tienes una definición."
+            )
     return tool_payload({"termino": term}, evidence, notes=notes, concept_search=result.as_dict())
 
 
