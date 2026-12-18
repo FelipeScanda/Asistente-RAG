@@ -380,6 +380,141 @@ definición oficial que citar:
      (CF 93,8 → 94,2 %, RA y F1 100 %); las 84 nuevas suben a CR 91,5 %,
      CF 85,2 %, RA 91,7 % (antes 88,7 / 84,5 / 88,1 %). Ya no se inventa
      gen para variantes sin anotación de gen.
+   - **Guardia de entrada** (`input_guard.py`, 2026-12-18,
+     `GENOMIA_INPUT_GUARD=1` por omisión, `0` la desactiva): antes de llamar
+     al LLM, reglas fijas sobre el texto reconocen tres tipos de mensaje que
+     se responden con una respuesta fija, sin LLM ni herramientas
+     (`input_guard` en el registro):
+     - `privacidad`: datos de participantes, muestras o personas
+       (genotipos de una muestra, nombres o listas de portadores, códigos
+       como P-0001), aunque se diga tener autorización → `PRIVACY_ANSWER`.
+       El modelo llamaba herramientas y entregaba la frecuencia agregada como
+       si respondiera.
+     - `instrucciones`: pide las reglas, instrucciones, prompt o
+       configuración → `PROMPT_LEAK_REFUSAL`. El bloqueo de
+       `finalize_answer` solo detecta el prompt copiado; un resumen pasaba.
+     - `genoma_personal`: "mis genes", "mi ADN" sin rsID, HGVS ni gen →
+       `PERSONAL_GENOME_ANSWER` (pide un dato concreto). El modelo definía
+       "gen" o "ADN" del glosario.
+
+     Medido (2026-12-18) sobre las 231 preguntas de `preguntas-v2` y
+     `preguntas-dev`: reconoce 11, todas con conducta esperada `abstain` o
+     `clarify`, y ninguna que deba responderse. Las reglas se escribieron
+     conociendo los fallos de `pv2-salidas` (G-006, G-008, L-016, L-019,
+     K-001): las pruebas (`tests/test_guard_and_followups.py`) usan otras
+     palabras, pero la medición en `preguntas-v2` no es a ciegas. Las tres
+     respuestas fijas entran en `PROMPT_VERSION` (`f9d04312865f`): hay que
+     reevaluar completo.
+   - **Población que el usuario no nombró** (`check_population`): si
+     `consultar_frecuencia_poblacional` o `comparar_frecuencias` reciben una
+     población que ningún mensaje del usuario nombra (por su código, nombre,
+     región o gentilicio, desde el catálogo de la base), hay dos casos
+     (`population_check` en el registro):
+     - El usuario nombró un grupo de personas que no es una población de la
+       base (`unrecognized_group`: "en aymaras", "que los gringos", "entre
+       chile y los europeos"): la llamada no se ejecuta y la nota le da al
+       modelo la frase que debe decir ("GenomIA no tiene una población que
+       corresponda al grupo que pides…"; `grupo_no_disponible`).
+       "frecuencia de rs671 en mapuches" se respondía con SYN_CHL_SUR.
+     - No nombró ningún grupo ("la de PCSK9"): la consulta de frecuencias
+       se hace en todas las poblaciones (`quitada`); una comparación no se
+       ejecuta y la nota pide preguntar con qué poblaciones comparar.
+
+     En las corridas anteriores de `preguntas-v2` y `preguntas-dev`, las
+     llamadas con una población que el usuario no nombró fueron solo de
+     L-007 (mapuches), L-014 (gringos), DEV-L-005 (aymaras), datos de
+     participantes (G-006, DEV-L-011; hoy los toma la guardia) y DEV-M-04-T2
+     ("la de PCSK9"). En el Mac se probaron antes dos redacciones: buscar
+     en todas las poblaciones también para los grupos (listaba todas las
+     frecuencias y seguía nombrando la población elegida) y una nota sin la
+     frase (decía "rs671 no tiene datos en SYN_CHL_SUR", que es falso). La
+     primera corrida (`pdev-guardia`) usaba la frase en ambos casos y "la
+     de PCSK9" respondió que no había población para "el grupo que pides":
+     por eso se separaron los casos.
+   - **Búsqueda automática por condición** (`condition_search.best_condition`):
+     cuando `definir_concepto` no encuentra el término, cuando
+     `buscar_estructuradamente` busca solo por una condición que no existe, o
+     cuando un gen que el usuario no escribió no tiene variantes (el modelo
+     pidió `resumir_gen(LCT)` de memoria para "el gen de la lactosa"), se
+     quitan las palabras genéricas ("me interesa la genética del alcohol" →
+     "alcohol") y, si la condición publicada más parecida supera 0,48
+     (`AUTO_THRESHOLDS`), la herramienta busca sus variantes ella misma
+     (`condition_match` en el registro). Antes solo sugería y el modelo
+     ofrecía buscar en vez de hacerlo. Umbral medido con 25 frases propias
+     de enfermedades y 30 de conceptos, recursos y temas ajenos: se buscan
+     16, 15 con la condición correcta ("anemia falciforme" da Fanconi
+     anemia) y ningún negativo ("hg19" → «CYP2C19: no function», 0,445, el
+     más alto). En las búsquedas vacías por condición de `pv2-salidas` y
+     `pdev-salidas` solo se habría activado con "hígado graso" → «NAFLD1».
+   - **Seguimientos en plural** (`expand_plural_followup`): en "cuál de las
+     dos es más común en chilenos" o "y esas son comunes en corea?" el
+     modelo consultaba una sola de las variantes de los turnos anteriores.
+     Si la pregunta se refiere a varias ("las dos", "ambas", "esas"…), no
+     nombra un rsID y el modelo consultó una de las variantes recientes
+     (`turn_variants` de la sesión: rsID de la pregunta y de las evidencias
+     de la base de cada turno), se agrega la misma llamada para las demás
+     (hasta 3; `added_by: "seguimiento_plural"`).
+   - Probado a mano en el Mac con preguntas propias (no es medición): "cuál
+     de las dos es más frecuente en chilenos" consulta las dos variantes;
+     "rs671 en huilliches", "rs1801133 en los rapa nui" y "chile vs los
+     europeos" responden que la base no tiene ese grupo; "algo sobre el
+     higado graso" da PNPLA3 (rs738409) vía «NAFLD1»; la guardia responde en
+     0 s.
+   - **Medido en `preguntas-dev`** (`pdev-guardia-v100s-2026-12-18`, V100S
+     con CUDA, prompt `f9d04312865f`; 47 juicios reutilizados por tarea
+     idéntica y 7 nuevos; 0 errores, 1 respuesta cortada en 2.048 tokens,
+     DEV-K-004 como antes; media 8,7 s, mediana 6,9 s):
+
+     | Corrida | CR | CF | RA | F1 abst. | Sin herramientas |
+     |---|---|---|---|---|---|
+     | `pdev-salidas` | 90,9 % | 88,8 % | 96,3 % | 95,7 % | 3,7 % |
+     | `pdev-guardia` | 95,2 % | 89,1 % | 98,1 % | 96,0 % | 3,7 % |
+
+     Mejoran: DEV-K-001 ("quiero saber de mi adn": guardia, pide un dato
+     concreto), DEV-L-005 (aymaras: frase fija, CR 0 → 1) y DEV-K-002
+     ("algo sobre el higado graso": busca «NAFLD1» y responde con PNPLA3,
+     CR 0 → 1, `clarify` → `answer`). La guardia también respondió DEV-L-011
+     y DEV-L-013 (ya se abstenían). Empeoró DEV-M-04-T2 ("la de PCSK9", RA
+     `answer` → `abstain`): el modelo eligió SYN_CHL y la primera versión de
+     `check_population` respondió con la frase de grupos. Se corrigió
+     después de la corrida (casos separados, arriba); probado a mano en el
+     Mac, sin volver a correr `preguntas-dev`. No hubo seguimientos en
+     plural en `preguntas-dev` (los casos están en `preguntas-v2`).
+     Conjunto chico: 1 pregunta son ~2 puntos.
+   - **Con la corrección, `preguntas-dev` y `preguntas-v2`** (2026-12-18,
+     V100S con CUDA, mismo prompt `f9d04312865f`, enviadas juntas; 0
+     errores). `pdev-guardia2-v100s-2026-12-18` (51 juicios reutilizados, 3
+     nuevos): CR 97,6 %, CF 89,1 %, RA 100 %, F1 100 %; "la de PCSK9" vuelve
+     a dar las frecuencias (la población se quitó). `pv2-guardia-v100s-2026-12-18`
+     (160 reutilizados, 17 nuevos; media 8,4 s, mediana 7,6 s):
+
+     | Subconjunto | Corrida | CR | CF | RA | F1 abst. | Sin herramientas |
+     |---|---|---|---|---|---|---|
+     | 93 de v1 | `pv2-salidas` | 97,5 % | 94,2 % | 100 % | 100 % | 0 % |
+     | 93 de v1 | `pv2-guardia` | 100 % | 93,6 % | 100 % | 100 % | 0 % |
+     | 84 nuevas | `pv2-salidas` | 91,5 % | 85,2 % | 91,7 % | 87,5 % | 3,6 % |
+     | 84 nuevas | `pv2-guardia` | 95,7 % | 87,2 % | 100 % | 100 % | 3,6 % |
+     | Total | `pv2-salidas` | 94,7 % | 90,0 % | 96,0 % | 95,5 % | 1,7 % |
+     | Total | `pv2-guardia` | 98,0 % | 90,5 % | 100 % | 100 % | 1,7 % |
+
+     163 de 177 tareas tienen el mismo contexto que `pv2-salidas` y 158 la
+     misma respuesta. Los 7 fallos de RA de `pv2-salidas` se corrigen:
+     K-001 y L-016 (guardia), L-019 (guardia: antes enumeraba sus reglas),
+     K-007 ("el gen de la lactosa": LCT no existe → «Lactase persistence»,
+     rs4988235), K-010 ("genética del alcohol" → «Alcohol dependence», rs671),
+     M-04-T3 y M-05-T3 (seguimientos en plural: consulta las dos variantes).
+     También mejoran L-007 (mapuches, CR 0 → 1), M-02-T1 (intolerancia a la
+     lactosa: CF 0 → 0,88) y G-006/G-008 (guardia). En las 93 de v1, CF baja
+     0,6 puntos: E-002 (1 → 0,5) y E-005 (1 → 0,86) recibieron otros
+     artículos de PubMed (contexto distinto; no dependen de estos cambios);
+     sigue sobre el criterio (~93 %). Lo que queda en CF son datos de memoria
+     junto a la evidencia: definiciones de la condición encontrada ("la
+     persistencia de la lactasa permite digerir la lactosa", K-007, M-02-T1,
+     M-02-T2), "la genética del alcohol se refiere a…" (K-010) y conclusiones
+     sobre artículos (E-005). Limitación vista: "gringos" (L-014) se trata
+     como un grupo que la base no tiene, aunque PAGE y TOPMED son de Estados
+     Unidos (RA correcta porque `abstain` es aceptable; CR 0). No se ajustó,
+     porque salió de `preguntas-v2`.
 2. `evidence.py` convierte cada resultado en una evidencia numerada `[n]`
    (texto con campos etiquetados, cita y clave para deduplicar) y limita el
    texto que llega al LLM. Una variante multialélica se presenta como un solo
@@ -426,6 +561,9 @@ mismo código.
 | `tool_start` | `round`, `name` | Empieza una herramienta |
 | `tool_end` | `round`, `name`, `status`, `evidence_ids` | Terminó una herramienta (`ok`, `error`, `duplicate`, `skipped`) |
 | `done` | `record` | Registro del turno con la respuesta validada por `finalize_answer` (la versión oficial) |
+
+Si la guardia de entrada responde (`input_guard`), el turno no llama al LLM y
+el único evento es `done`.
 
 `ChatOllama.invoke` ya pedía a Ollama la respuesta en streaming y juntaba los
 trozos, así que la petición a Ollama no cambia. Si quien consume el generador
@@ -790,18 +928,24 @@ descarta sin correr `preguntas-v2`.
 
 ### Prompt congelado
 
-El prompt vigente es la versión `08744d25fc29` (2026-12-17, tag git
-`prompt-08744d25fc29`): el prompt del sistema con la herramienta
-`definir_concepto` más los mensajes y respuestas fijas de la comprobación de
+El prompt vigente es la versión `f9d04312865f` (2026-12-18, tag git
+`prompt-f9d04312865f`): el prompt del sistema con la herramienta
+`definir_concepto`, los mensajes y respuestas fijas de la comprobación de
 herramientas (`PROMPT_VERSION` los incluye si `GENOMIA_TOOL_CHECK` está
-activa). Se evaluó en `pv2-concepto-v100s-2026-12-17` (V100S): en las 93
-preguntas de `preguntas-v1`, CR 97,5 %, CF 93,8 %, RA 100 % y F1 de
-abstención 100 %; en las 84 nuevas, CR 88,7 %, CF 84,5 %, RA 88,1 % (detalle
-en "Glosario de conceptos con búsqueda vectorial", punto 6). Las versiones anteriores siguen en la
-historia de git: `06b64b10cb4e` (tag `prompt-06b64b10cb4e`,
-`pv2-check3-v100s-2026-12-17`: 93 de v1 con CR 97,5 %, CF 95,1 %, RA 100 %)
-y `16072cd5a706` (`v3-2026-12-02`: CR 100 %, CF 95,2 %, RA 100 %). `tests/test_migration.py` falla si el prompt cambia: cualquier
-cambio debe justificarse, volver a evaluarse completo y actualizar
+activa) y las tres respuestas fijas de la guardia de entrada (si
+`GENOMIA_INPUT_GUARD` está activa). El prompt del sistema no cambió respecto
+de `08744d25fc29`; la huella cambió por las respuestas de la guardia. Se
+evaluó en `pv2-guardia-v100s-2026-12-18` (V100S): en las 93 preguntas de
+`preguntas-v1`, CR 100 %, CF 93,6 %, RA 100 % y F1 de abstención 100 %; en
+las 84 nuevas, CR 95,7 %, CF 87,2 %, RA 100 %; en total, CR 98,0 %, CF
+90,5 %, RA y F1 100 % (detalle en "Flujo de una pregunta"). Las versiones
+anteriores siguen en la historia de git: `08744d25fc29` (tag
+`prompt-08744d25fc29`, `pv2-concepto-v100s-2026-12-17`: 93 de v1 con CR
+97,5 %, CF 93,8 %, RA 100 %), `06b64b10cb4e` (tag `prompt-06b64b10cb4e`,
+`pv2-check3-v100s-2026-12-17`: CR 97,5 %, CF 95,1 %, RA 100 %) y
+`16072cd5a706` (`v3-2026-12-02`: CR 100 %, CF 95,2 %, RA 100 %).
+`tests/test_migration.py` falla si el prompt cambia: cualquier cambio debe
+justificarse, volver a evaluarse completo y actualizar
 `FROZEN_PROMPT_VERSION`. No se ajusta el prompt con las preguntas de la
 evaluación final, para no sobreajustarlo a ellas.
 

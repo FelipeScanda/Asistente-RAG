@@ -341,11 +341,33 @@ class NewToolTests(unittest.TestCase):
 
     def test_condition_without_results_suggests_similar(self):
         with mock.patch("rag.search_structured", return_value=({"condition": "x"}, [])), \
+                mock.patch("rag.best_condition", return_value=None), \
                 mock.patch("rag.similar_conditions", return_value=["Cond A", "Cond B"]), \
                 mock.patch("rag.similar_conditions_by_vector", return_value=["Cond B", "Cond C"]):
             payload = rag.run_tool(tool_call("buscar_estructuradamente", {"condicion": "x"}))
         # Primero las de vectores, luego las de texto, sin repetir.
         self.assertIn("Condiciones parecidas en la base: Cond B; Cond C; Cond A", payload["notes"][0])
+
+    def test_condition_without_results_searches_clear_match(self):
+        match = {"condition": "Cond B", "score": 0.6, "topic": "x", "others": ["Cond C"]}
+        found = {"filters": {"condition": "Cond B"}, "evidence": [{"key": "v", "content": "V"}],
+                 "notes": ["Variantes distintas encontradas: 1."]}
+        with mock.patch("rag.search_structured", return_value=({"condition": "x"}, [])), \
+                mock.patch("rag.best_condition", return_value=match), \
+                mock.patch("rag.condition_payload", return_value=found):
+            payload = rag.run_tool(tool_call("buscar_estructuradamente", {"condicion": "x"}))
+        self.assertEqual(payload["evidence"], found["evidence"])
+        self.assertIn("«Cond B»", payload["notes"][0])
+        self.assertIn("Cond C", payload["notes"][0])
+        self.assertEqual(payload["condition_match"], match)
+
+    def test_condition_with_gene_does_not_search_other_condition(self):
+        with mock.patch("rag.search_structured", return_value=({"condition": "x", "gene": "TTR"}, [])), \
+                mock.patch("rag.best_condition") as best, \
+                mock.patch("rag.similar_conditions", return_value=[]), \
+                mock.patch("rag.similar_conditions_by_vector", return_value=[]):
+            rag.run_tool(tool_call("buscar_estructuradamente", {"condicion": "x", "gen": "TTR"}))
+        best.assert_not_called()
 
     def test_tools_work_without_question_text(self):
         with mock.patch("rag.search_population_frequencies", return_value=({}, [])) as search:

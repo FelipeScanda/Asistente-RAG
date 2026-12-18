@@ -11,14 +11,21 @@ Cómo funciona: lee de la base (solo lectura) los nombres de condición de las
 variantes publicadas, calcula sus vectores con el mismo modelo de embeddings
 que ``concept_search`` (en memoria, con caché en disco; sin pgvector y sin
 escribir en ninguna base) y devuelve las más parecidas al texto, sobre un
-umbral. Solo **sugiere**: el modelo decide si alguna corresponde a lo que
-pidió el usuario y vuelve a buscar con ese nombre exacto, igual que con las
-sugerencias por texto.
+umbral. Normalmente solo **sugiere**: el modelo decide si alguna corresponde
+a lo que pidió el usuario y vuelve a buscar con ese nombre exacto, igual que
+con las sugerencias por texto.
+
+``best_condition`` es la versión estricta (2026-12-18): devuelve una sola
+condición, con un umbral más alto y después de quitar las palabras genéricas
+("el gen de la lactosa" → "lactosa"), para que ``rag.py`` busque sus
+variantes sin depender del modelo. El modelo ofrecía buscar en vez de hacerlo
+aunque la nota se lo pedía (pv2-salidas: K-010, M-02-T1).
 """
 
 import hashlib
 import logging
 import re
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +43,26 @@ MAX_SUGGESTIONS = 3
 # evaluación (ver tests/test_condition_search.py y README).
 THRESHOLDS = {"embeddinggemma": 0.40}
 DEFAULT_THRESHOLD = 0.5
+# Similitud mínima para buscar las variantes de una condición sin preguntarle
+# al modelo (best_condition). Medida con 25 frases propias de enfermedades y
+# 30 de conceptos, recursos y temas ajenos (2026-12-18, Mac): con 0,48 se
+# buscan 16 frases, 15 con la condición correcta ("anemia falciforme" da
+# Fanconi anemia), y ningún negativo (el más alto: "hg19" → «CYP2C19: no
+# function», 0,445). Bajo el umbral quedan aciertos más débiles
+# ("intolerancia a la leche" → Lactase persistence, 0,41), que siguen como
+# sugerencias.
+AUTO_THRESHOLDS = {"embeddinggemma": 0.48}
+DEFAULT_AUTO_THRESHOLD = 0.6
+
+# Palabras que no nombran el tema: se quitan antes de buscar la condición.
+GENERIC_WORDS = re.compile(
+    r"\b(el|la|los|las|un|una|unos|unas|de|del|al|a|sobre|en|y|o|que|q|me|mi|mis|tu|su|"
+    r"algo|info|informacion|quiero|saber|interesa|hablame|cuentame|dime|genetica|genetico|"
+    r"geneticas|geneticos|gen|genes|variante|variantes|mutacion|mutaciones|herencia|"
+    r"hereditaria|hereditario|relacionada|relacionado|relacionadas|relacionados|asociada|"
+    r"asociado|asociadas|asociados|con|ese|esa|esos|esas|tema|trabajo|colegio|estoy|haciendo|"
+    r"hola|por|favor|para|hay|tiene|tienen)\b"
+)
 
 
 def published_conditions():
@@ -122,6 +149,60 @@ class ConditionIndex:
 _INDEXES = {}
 
 
+def topic_text(text):
+    """El tema de un texto, sin tildes, signos ni palabras genéricas.
+
+    "me interesa la genetica del alcohol" → "alcohol"; "mis genes" → "".
+    """
+
+    plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
+    plain = re.sub(r"[^\w]+", " ", plain.lower())
+    return " ".join(GENERIC_WORDS.sub(" ", plain).split())
+
+
+def _condition_index():
+    """Índice de las condiciones publicadas (se rehace si cambian)."""
+
+    names = published_conditions()
+    key = (EMBEDDING_MODEL, tuple(names))
+    index = _INDEXES.get(key)
+    if index is None:
+        _INDEXES.clear()
+        index = _INDEXES[key] = ConditionIndex(
+            names, default_embedder(), EMBEDDING_MODEL, CONCEPT_VECTORS_DIR,
+        )
+    return index
+
+
+def best_condition(text):
+    """La condición publicada más parecida al tema de ``text``, si es clara.
+
+    Devuelve ``{"condition", "score", "topic", "others"}`` (``others``: las
+    siguientes sobre el umbral de sugerencia) o ``None`` si el tema queda
+    vacío, ninguna supera ``AUTO_THRESHOLDS`` u Ollama falla.
+    """
+
+    topic = topic_text(text)
+    if not topic:
+        return None
+    try:
+        index = _condition_index()
+        model = EMBEDDING_MODEL.split(":")[0]
+        ranking = index.ranking(topic, MAX_SUGGESTIONS)
+    except Exception as error:  # Ollama caído o sin el modelo: no se busca.
+        logger.warning("Búsqueda vectorial de condiciones no disponible: %s", error)
+        return None
+    if not ranking or ranking[0][1] < AUTO_THRESHOLDS.get(model, DEFAULT_AUTO_THRESHOLD):
+        return None
+    threshold = THRESHOLDS.get(model, DEFAULT_THRESHOLD)
+    return {
+        "condition": ranking[0][0],
+        "score": round(ranking[0][1], 3),
+        "topic": topic,
+        "others": [name for name, score in ranking[1:] if score >= threshold],
+    }
+
+
 def similar_conditions_by_vector(text, limit=MAX_SUGGESTIONS):
     """Condiciones publicadas parecidas a ``text``; [] si Ollama falla.
 
@@ -132,15 +213,7 @@ def similar_conditions_by_vector(text, limit=MAX_SUGGESTIONS):
     if not text or not str(text).strip():
         return []
     try:
-        names = published_conditions()
-        key = (EMBEDDING_MODEL, tuple(names))
-        index = _INDEXES.get(key)
-        if index is None:
-            _INDEXES.clear()
-            index = _INDEXES[key] = ConditionIndex(
-                names, default_embedder(), EMBEDDING_MODEL, CONCEPT_VECTORS_DIR,
-            )
-        return index.suggest(str(text), limit)
+        return _condition_index().suggest(str(text), limit)
     except Exception as error:  # Ollama caído o sin el modelo: solo se pierde la sugerencia.
         logger.warning("Búsqueda vectorial de condiciones no disponible: %s", error)
         return []

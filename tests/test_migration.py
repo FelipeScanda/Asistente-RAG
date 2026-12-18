@@ -35,10 +35,11 @@ def database_available():
 
 ALLOW = {WRITE_PERMISSION_VARIABLE: "1"}
 
-# Versión evaluada en pv2-concepto-v100s-2026-12-17 (herramienta
-# definir_concepto; antes, 06b64b10cb4e de pv2-check3-v100s-2026-12-17 y
-# 16072cd5a706 de v3-2026-12-02).
-FROZEN_PROMPT_VERSION = "08744d25fc29"
+# Versión evaluada en pv2-guardia-v100s-2026-12-18 (respuestas fijas de la
+# guardia de entrada; antes, 08744d25fc29 de pv2-concepto-v100s-2026-12-17,
+# 06b64b10cb4e de pv2-check3-v100s-2026-12-17 y 16072cd5a706 de
+# v3-2026-12-02).
+FROZEN_PROMPT_VERSION = "f9d04312865f"
 
 
 class FakeConnection:

@@ -90,6 +90,10 @@ MAX_ANSWER_TOKENS = _get_int("GENOMIA_MAX_ANSWER_TOKENS", 2048)
 # herramienta, se le pregunta una vez si el mensaje necesitaba una (evita
 # respuestas de memoria). "0" la desactiva, para comparar.
 TOOL_CHECK = os.getenv("GENOMIA_TOOL_CHECK", "1").strip().lower() not in ("0", "false", "no")
+# Guardia de entrada (input_guard.py): datos de participantes, pedidos de
+# instrucciones y "mis genes" se responden con una respuesta fija, sin LLM.
+# "0" la desactiva, para comparar.
+INPUT_GUARD = os.getenv("GENOMIA_INPUT_GUARD", "1").strip().lower() not in ("0", "false", "no")
 
 # Control de contexto: caracteres por evidencia y total de evidencias nuevas
 # que se entregan al LLM en una misma pregunta.

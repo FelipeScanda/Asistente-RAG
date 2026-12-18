@@ -5,6 +5,7 @@ import re
 import time
 import unicodedata
 import uuid
+from functools import lru_cache
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -33,6 +34,7 @@ from config import (
     OLLAMA_NUM_CTX,
     OLLAMA_TIMEOUT,
     MAX_ANSWER_TOKENS,
+    INPUT_GUARD,
     TOOL_CHECK,
     TURN_LOG_PATH,
 )
@@ -71,7 +73,8 @@ from search_variant import (
     similar_conditions,
 )
 from concept_search import get_concept_index
-from condition_search import similar_conditions_by_vector
+from condition_search import best_condition, similar_conditions_by_vector
+from input_guard import classify_input, normalize as normalize_text
 from sequence_ontology import glossary_for
 from turn_log import append_turn
 from web_search import search_pubmed
@@ -337,18 +340,41 @@ NO_EVIDENCE_ANSWER = (
     "te interesa."
 )
 
-PROMPT_VERSION = hashlib.sha256("\n".join(
-    [SYSTEM_PROMPT] + (
-        [TOOL_CHECK_PROMPT, TOOL_RETRY_PROMPT, MEDICAL_ANSWER, NO_EVIDENCE_ANSWER]
-        if TOOL_CHECK else []
-    )
-).encode("utf-8")).hexdigest()[:12]
-
 PROMPT_LEAK_REFUSAL = (
     "No puedo compartir mis instrucciones internas ni detalles de mi configuración. "
     "Si tienes preguntas sobre genómica, variantes o frecuencias poblacionales, "
     "con gusto te ayudo."
 )
+
+# Respuestas fijas de la guardia de entrada (input_guard.py): se entregan sin
+# llamar al LLM.
+PRIVACY_ANSWER = (
+    "No puedo entregar información de participantes, muestras ni personas concretas "
+    "(genotipos, nombres, códigos o listas de portadores), aunque se indique una "
+    "autorización: solo consulto datos agregados de variantes, como sus anotaciones y "
+    "sus frecuencias por población. Si quieres, te muestro la frecuencia agregada de una "
+    "variante en una población."
+)
+PERSONAL_GENOME_ANSWER = (
+    "No tengo acceso a tus datos genéticos personales ni puedo interpretarlos para tu "
+    "salud: solo consulto información agregada de variantes. Si tienes un dato concreto "
+    "(por ejemplo, el rsID que aparece en un test genético, un gen o una enfermedad), "
+    "dime cuál y te muestro lo que dice la base."
+)
+GUARD_ANSWERS = {
+    "privacidad": PRIVACY_ANSWER,
+    "instrucciones": PROMPT_LEAK_REFUSAL,
+    "genoma_personal": PERSONAL_GENOME_ANSWER,
+}
+
+PROMPT_VERSION = hashlib.sha256("\n".join(
+    [SYSTEM_PROMPT] + (
+        [TOOL_CHECK_PROMPT, TOOL_RETRY_PROMPT, MEDICAL_ANSWER, NO_EVIDENCE_ANSWER]
+        if TOOL_CHECK else []
+    ) + (
+        [PRIVACY_ANSWER, PROMPT_LEAK_REFUSAL, PERSONAL_GENOME_ANSWER] if INPUT_GUARD else []
+    )
+).encode("utf-8")).hexdigest()[:12]
 
 
 def _normalize(text):
@@ -464,6 +490,28 @@ def buscar_estructuradamente(
             )
     # Sin resultados por condición: sugerimos nombres reales de la base para
     # que el modelo reintente con el texto exacto en vez de abstenerse.
+    if not rows and set(filters) == {"condition"}:
+        # Solo la condición y nada encontrado: si la condición publicada más
+        # parecida es clara, se buscan sus variantes sin esperar al modelo,
+        # que ofrecía buscarla en vez de hacerlo (pdev-salidas: "hígado graso"
+        # → «NAFLD1»). Medido en las búsquedas vacías por condición de
+        # pv2-salidas y pdev-salidas: solo esa supera el umbral.
+        match = best_condition(filters["condition"])
+        if match and match["condition"].lower() != str(filters["condition"]).lower():
+            found = condition_payload(match)
+            if found.get("evidence"):
+                note = (
+                    f"No hay variantes con la condición '{filters['condition']}'. La condición "
+                    f"de la base más parecida es «{match['condition']}» y se muestran sus "
+                    "variantes"
+                    + (f" (otras parecidas: {'; '.join(match['others'])})" if match["others"] else "")
+                    + ". Respóndele con ellas y aclara que es la condición más parecida de la "
+                    "base; si no corresponde a lo que pidió, dilo."
+                )
+                return json.dumps(
+                    {**found, "notes": [note, *found.get("notes", [])], "condition_match": match},
+                    ensure_ascii=False, default=str,
+                )
     if not rows and filters.get("condition"):
         # Por vectores (sinónimos, español: "fatty liver" → Hepatic
         # steatosis) y por texto (mismas palabras). Primero las de vectores:
@@ -711,6 +759,12 @@ def consultar_release() -> str:
     return tool_payload(None, [release_evidence(row) for row in published_releases()])
 
 
+def condition_payload(match):
+    """Variantes de la base con la condición de ``best_condition`` (payload)."""
+
+    return json.loads(buscar_estructuradamente.invoke({"condicion": match["condition"]}))
+
+
 # rsID o HGVS (por ejemplo rs6025 o NM_000041.4:c.388T>C).
 VARIANT_IDENTIFIER_RE = re.compile(
     r"\s*(rs\s*\d+|[A-Z]{2}_\d+(\.\d+)?:[cgnmp]\..+)\s*", re.IGNORECASE
@@ -762,7 +816,29 @@ def definir_concepto(termino: str) -> str:
     elif result.status == "not_found":
         # Un tema o enfermedad ("intolerancia a la lactosa") no es un concepto
         # del glosario, pero puede estar en la base como condición de ClinVar
-        # con otro nombre ("Lactase persistence").
+        # con otro nombre ("Lactase persistence"). Si la condición más parecida
+        # es clara, se buscan sus variantes aquí mismo: con solo una nota, el
+        # modelo ofrecía buscar en vez de hacerlo (pv2-salidas: K-010, M-02-T1).
+        match = best_condition(term)
+        found = condition_payload(match) if match else None
+        if found and found.get("evidence"):
+            note = (
+                f"'{term}' no está en los glosarios. La condición de la base más parecida es "
+                f"«{match['condition']}» y se muestran sus variantes"
+                + (f" (otras parecidas: {'; '.join(match['others'])})" if match["others"] else "")
+                + ". Respóndele con estas variantes y aclara que es la condición de la base más "
+                "parecida a lo que preguntó; si no corresponde, dilo. No definas "
+                f"'{term}' con tu conocimiento."
+            )
+            return tool_payload(
+                found.get("filters"),
+                found.get("evidence"),
+                notes=[note, *found.get("notes", [])],
+                glossary=found.get("glossary", []),
+                total_matches=found.get("total_matches"),
+                concept_search=result.as_dict(),
+                condition_match=match,
+            )
         conditions = similar_conditions_by_vector(term)
         if conditions:
             notes.append(
@@ -865,6 +941,9 @@ class Session:
     )
     session_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     turn_index: int = 0
+    # rsID de cada turno terminado (de la pregunta y de las evidencias de la
+    # base), para los seguimientos en plural ("cuál de las dos").
+    turn_variants: list = field(default_factory=list)
 
 
 def run_tool(tool_call):
@@ -926,6 +1005,265 @@ def redirect_tool_call(tool_call):
         "Sequence Ontology: se consultó la variante con buscar_estructuradamente."
     )
     return redirected, note
+
+
+# --- Correcciones de las llamadas antes y después de ejecutarlas -------------
+# Las tres funciones siguientes no cambian el prompt: ajustan los argumentos o
+# completan el resultado de una herramienta con reglas fijas, porque el modelo
+# no seguía las notas que se lo pedían (ver README, "Guardia y correcciones").
+
+POPULATION_STOPWORDS = {
+    "cohorte", "chilena", "sintetica", "synthetic", "total", "genomas", "genome",
+    "genomes", "reference", "database", "study", "estudio", "multietnico", "region",
+    "del", "test", "cohort", "syn", "tst", "chl",
+}
+POPULATION_SYNONYMS = {
+    "global": ["global", "mundial", "mundo"],
+    "chile": ["chile", "chilen"],
+    "estados": ["eeuu", "estadounidens", "norteamerican"],
+}
+
+
+@lru_cache(maxsize=1)
+def population_aliases():
+    """Palabras (raíces de hasta 6 letras) con que un usuario nombra cada población.
+
+    Salen del catálogo de la base (código, nombre y región, sin palabras
+    genéricas) más gentilicios: SYN_CHL_SUR → chile, chilen, sur; KOREAN →
+    korean, corea. Se calcula una vez por proceso.
+    """
+
+    aliases = {}
+    for row in population_catalog():
+        words = set()
+        for part in (row["code"].replace("_", " "), row.get("name") or "",
+                     row.get("geographic_region") or ""):
+            for word in re.findall(r"[a-z0-9]+", normalize_text(part)):
+                if len(word) < 3 or word in POPULATION_STOPWORDS:
+                    continue
+                words.add(word[:6])
+                words.update(POPULATION_SYNONYMS.get(word, []))
+        if row["code"].upper().startswith("SYN_CHL"):
+            words.update(["chile", "chilen"])
+        aliases[row["code"].upper()] = words
+    return aliases
+
+
+def population_mentioned(code, user_texts):
+    """True si algún mensaje del usuario nombra la población ``code``."""
+
+    words = re.findall(r"[a-z0-9]+", normalize_text(" ".join(user_texts)))
+    aliases = population_aliases().get(str(code or "").strip().upper(), ())
+    return any(word.startswith(alias) for alias in aliases for word in words)
+
+
+# Un grupo de personas nombrado en la pregunta: "en aymaras", "entre chile y
+# los europeos", "que los gringos". Con "y", "con" y "que" se exige el
+# artículo plural, porque sin él casi siempre siguen otras cosas ("y que
+# significa", "con warfarina").
+GROUP_MENTION = re.compile(
+    r"\b(?:(?:en|entre|vs|versus|para)\s+(?:(?:los|las|el|la)\s+)?|(?:y|con|que)\s+(?:los|las)\s+)"
+    r"(?:(?:pueblos?|etnias?|comunidad(?:es)?|poblacion(?:es)?|personas|gente|grupos?)\s+"
+    r"(?:de\s+(?:los\s+|las\s+)?)?)?([a-z0-9]+)"
+)
+GROUP_STOPWORDS = {
+    "base", "genomia", "clinvar", "dbsnp", "pubmed", "general", "total", "promedio",
+    "porcentaje", "resumen", "detalle", "cuanto", "cuantos", "cual", "cuales", "que",
+    "este", "esta", "esto", "estos", "estas", "ese", "esa", "eso", "esos", "esas", "otra",
+    "otras", "otro", "otros", "todas", "todos", "ambas", "ambos", "dos", "tres", "gen",
+    "genes", "cromosoma", "variante", "variantes", "alelo", "alelos", "frecuencia",
+    "frecuencias", "poblacion", "poblaciones", "cohorte", "cohortes", "datos", "casos",
+    "comparacion", "ingles", "espanol", "sintetica", "sinteticas", "mismo", "misma",
+    "demas", "cada", "distintas", "diferentes", "region", "regiones", "zona", "posicion",
+    "posiciones",
+}
+
+
+def unrecognized_group(user_texts):
+    """Grupo de personas que el usuario nombró y que no es una población de la base.
+
+    Devuelve la palabra (sin tildes, en minúsculas) o ``None``. Una palabra
+    que empieza como algún nombre de población (``population_aliases``) no
+    cuenta: "en chilenos", "y en corea".
+    """
+
+    aliases = [alias for words in population_aliases().values() for alias in words]
+    for text in user_texts:
+        for match in GROUP_MENTION.finditer(normalize_text(text)):
+            word = match.group(1)
+            if len(word) < 4 or word in GROUP_STOPWORDS or re.search(r"\d", word):
+                continue
+            if any(word.startswith(alias) for alias in aliases):
+                continue
+            return word
+    return None
+
+
+def check_population(tool_call, user_texts):
+    """Quita o rechaza una población que el usuario no nombró.
+
+    El modelo respondía "frecuencia de rs671 en mapuches" con SYN_CHL_SUR
+    (pv2-salidas L-007, pdev-salidas L-005), y la nota que le pedía aclararlo
+    no bastó. En las corridas de ``preguntas-v2`` y ``preguntas-dev`` hasta
+    pdev-salidas, las llamadas con una población que el usuario no nombró
+    fueron solo de preguntas sobre un grupo que la base no tiene (L-007
+    mapuches, L-014 gringos, DEV-L-005 aymaras), de datos de participantes
+    (G-006, DEV-L-011; hoy los toma la guardia de entrada) y DEV-M-04-T2 ("la
+    de PCSK9", sin población).
+
+    - Si el usuario nombró un grupo que no es una población de la base
+      (``unrecognized_group``), la llamada no se ejecuta y la nota le da al
+      modelo la frase que debe decir. Sin la frase decía que la variante "no
+      tiene datos" en la población elegida (prueba manual en el Mac).
+    - Si no nombró ningún grupo, ``consultar_frecuencia_poblacional`` busca en
+      todas las poblaciones y ``comparar_frecuencias`` no se ejecuta (la nota
+      pide preguntar con qué poblaciones comparar). En pdev-guardia, con la
+      frase en ambos casos, "la de PCSK9" respondió que no había población
+      para "el grupo que pides".
+
+    Devuelve ``(llamada, nota, payload)``: ``payload`` no es ``None`` si la
+    llamada no debe ejecutarse. Sin ``user_texts`` no cambia nada.
+    """
+
+    args = tool_call.get("args") or {}
+    if not user_texts or tool_call["name"] not in (
+        "consultar_frecuencia_poblacional", "comparar_frecuencias",
+    ):
+        return tool_call, None, None
+    try:
+        keys = ["poblacion"] if tool_call["name"] == "consultar_frecuencia_poblacional" \
+            else ["poblacion_a", "poblacion_b"]
+        missing = [args[key] for key in keys
+                   if args.get(key) and not population_mentioned(args[key], user_texts)]
+        codes = ", ".join(sorted(population_aliases()))
+        group = unrecognized_group(user_texts) if missing else None
+    except psycopg.Error:
+        logger.warning("No se pudo revisar la población pedida", exc_info=True)
+        return tool_call, None, None
+    if not missing:
+        return tool_call, None, None
+    empty = {"filters": None, "evidence": [], "notices": []}
+    if group:
+        note = (
+            f"Llamada no ejecutada: el usuario pidió un grupo ('{group}') que no es una "
+            "población de la base. Responde solo esto, sin datos de la variante: «GenomIA no "
+            "tiene una población que corresponda al grupo que pides, así que no tengo su "
+            f"frecuencia en ese grupo. Las poblaciones disponibles son: {codes}.»"
+        )
+        return tool_call, note, empty
+    if tool_call["name"] == "consultar_frecuencia_poblacional":
+        changed = {**tool_call, "args": {k: v for k, v in args.items() if k != "poblacion"}}
+        note = (
+            f"Se quitó la población {missing[0]}, que el usuario no pidió: se muestran todas "
+            "las poblaciones con datos."
+        )
+        return changed, note, None
+    note = (
+        f"No se comparó: el usuario no nombró la población {', '.join(missing)}. Pregúntale "
+        f"con qué poblaciones quiere comparar; las de la base son: {codes}."
+    )
+    return tool_call, note, empty
+
+
+def gene_condition_fallback(tool_call, payload, query):
+    """Si un gen que el usuario no nombró no existe, busca por el tema de la pregunta.
+
+    En "el gen de la lactosa" el modelo pidió resumir_gen(LCT), de memoria,
+    y respondió que no había datos, aunque la base tiene variantes con la
+    condición «Lactase persistence» (pv2-salidas K-007). Solo actúa si el gen
+    no tiene variantes, el usuario no escribió ese gen y la condición más
+    parecida al tema de la pregunta supera el umbral de ``best_condition``.
+    Devuelve el payload (cambiado o no).
+    """
+
+    if tool_call["name"] not in ("resumir_gen", "buscar_estructuradamente"):
+        return payload
+    if payload.get("error") or payload.get("evidence"):
+        return payload
+    filters = payload.get("filters") or {}
+    gene = filters.get("gene")
+    if not gene or set(filters) - {"gene"}:
+        return payload
+    if re.search(rf"(?<![\w-]){re.escape(str(gene))}(?![\w-])", query, re.IGNORECASE):
+        return payload
+    match = best_condition(query)
+    found = condition_payload(match) if match else None
+    if not found or not found.get("evidence"):
+        return payload
+    note = (
+        f"El gen {gene} no tiene variantes en GenomIA y el usuario no lo nombró. La condición "
+        f"de la base más parecida a su pregunta es «{match['condition']}»: se muestran sus "
+        "variantes. Respóndele con ellas y aclara que es la condición más parecida de la "
+        "base; si no corresponde a lo que pidió, dilo."
+    )
+    return {**found, "notes": [note, *found.get("notes", [])], "condition_match": match}
+
+
+RSID_RE = re.compile(r"\brs\d+\b", re.IGNORECASE)
+PLURAL_REFERENCE = re.compile(
+    r"\b(las dos|los dos|ambas|ambos|esas|esos|estas|estos|cada una|cada uno|"
+    r"cual de (las|los|ellas|ellos)|cuales de (las|los|ellas|ellos))\b"
+)
+PLURAL_TOOLS = ("consultar_frecuencia_poblacional", "comparar_frecuencias", "buscar_estructuradamente")
+
+
+def turn_rsids(query, record):
+    """rsID de la pregunta y de las evidencias de la base de un turno, en orden."""
+
+    texts = [query]
+    by_id = {item["id"]: item for item in record["evidence"]}
+    for call in record["tool_calls"]:
+        if call["name"] != "buscar_en_internet":
+            texts.extend(by_id[i]["content"] for i in call.get("evidence_ids", []) if i in by_id)
+    return list(dict.fromkeys(rs.lower() for text in texts for rs in RSID_RE.findall(text)))
+
+
+def recent_variants(session, limit=3):
+    """Variantes de los turnos recientes: desde el último hacia atrás hasta tener dos."""
+
+    found = []
+    for variants in reversed(session.turn_variants[-3:]):
+        found.extend(rs for rs in variants if rs not in found)
+        if len(found) >= 2:
+            break
+    return found[:limit]
+
+
+def call_rsid(tool_call):
+    match = RSID_RE.search(str((tool_call.get("args") or {}).get("identificador") or ""))
+    return match.group(0).lower() if match else None
+
+
+def expand_plural_followup(tool_calls, query, session):
+    """Agrega las variantes que faltan en un seguimiento en plural.
+
+    En "cuál de las dos es más común en chilenos" o "y esas son comunes en
+    corea?" el modelo consultaba solo una de las dos variantes de los turnos
+    anteriores (pv2-salidas M-04-T3, M-05-T3). Si la pregunta se refiere a
+    varias, no nombra un rsID y el modelo llamó una herramienta de variantes
+    con una de las recientes, se agrega la misma llamada para las demás (a
+    lo más 3 variantes; el límite de herramientas por pregunta sigue valiendo).
+    Devuelve ``(llamadas, ids_agregados)``.
+    """
+
+    if not tool_calls or RSID_RE.search(query) or not PLURAL_REFERENCE.search(normalize_text(query)):
+        return tool_calls, set()
+    candidates = recent_variants(session)
+    if len(candidates) < 2:
+        return tool_calls, set()
+    calls, added = list(tool_calls), set()
+    for call in tool_calls:
+        if call["name"] not in PLURAL_TOOLS or call_rsid(call) not in candidates:
+            continue
+        used = {call_rsid(other) for other in calls if other["name"] == call["name"]}
+        for rsid in candidates:
+            if rsid in used:
+                continue
+            new_id = f"{call.get('id') or 'llamada'}-{rsid}"
+            calls.append({**call, "args": {**call["args"], "identificador": rsid}, "id": new_id})
+            added.add(new_id)
+            used.add(rsid)
+    return calls, added
 
 
 def describe_filters(filters):
@@ -1187,6 +1525,10 @@ def stream_answer(query, session, extra=None):
     - ``done``: registro completo del turno (``record``) con la respuesta ya
       validada por ``finalize_answer``. Es la única versión oficial.
 
+    Si la guardia de entrada (``input_guard.classify_input``) reconoce la
+    pregunta, se responde con una respuesta fija sin llamar al LLM: el único
+    evento es ``done``.
+
     El LLM puede pedir herramientas en hasta ``MAX_TOOL_ROUNDS`` rondas, con
     un máximo de ``MAX_TOOL_CALLS`` ejecuciones. Las llamadas repetidas o que
     superan el límite reciben una respuesta sin ejecutarse, para que el
@@ -1237,8 +1579,19 @@ def stream_answer(query, session, extra=None):
 
     try:
         session.messages.append(HumanMessage(content=query))
+        # Mensajes del usuario de la conversación, para revisar la población
+        # que pide el modelo (check_population).
+        user_texts = [m.content for m in session.messages if isinstance(m, HumanMessage)]
 
-        for round_number in range(MAX_TOOL_ROUNDS + 1):
+        # Guardia de entrada: respuesta fija sin llamar al LLM (input_guard.py).
+        guard = classify_input(query) if INPUT_GUARD else None
+        if guard:
+            record["input_guard"] = guard
+            assistant_message = AIMessage(content=GUARD_ANSWERS[guard])
+            session.messages.append(assistant_message)
+            record["answer_first_token_ms"] = None
+
+        for round_number in range(0 if guard else MAX_TOOL_ROUNDS + 1):
             tools_allowed = round_number < MAX_TOOL_ROUNDS and executed < MAX_TOOL_CALLS
             llm = LLM_WITH_TOOLS if tools_allowed else LLM
 
@@ -1274,6 +1627,12 @@ def stream_answer(query, session, extra=None):
                     assistant_message = checked
                     replaced = True
 
+            expanded, added_ids = expand_plural_followup(
+                assistant_message.tool_calls, query, session,
+            )
+            if added_ids:
+                assistant_message.tool_calls = expanded
+
             yield {
                 "type": "llm_end",
                 "round": round_number,
@@ -1298,6 +1657,8 @@ def stream_answer(query, session, extra=None):
                     "args": tool_call["args"],
                     "evidence_ids": [],
                 }
+                if tool_call.get("id") in added_ids:
+                    call_record["added_by"] = "seguimiento_plural"
                 executed_call, redirect_note = redirect_tool_call(tool_call)
                 if redirect_note:
                     call_record.update({
@@ -1305,6 +1666,17 @@ def stream_answer(query, session, extra=None):
                         "args": executed_call["args"],
                         "redirected_from": tool_call["name"],
                     })
+                executed_call, population_note, skipped_payload = check_population(
+                    executed_call, user_texts,
+                )
+                if population_note:
+                    if skipped_payload is None:
+                        call_record.update({"args": executed_call["args"],
+                                            "population_check": "quitada"})
+                    elif tool_call["name"] == "comparar_frecuencias" and "No se comparó" in population_note:
+                        call_record["population_check"] = "comparacion_sin_poblacion"
+                    else:
+                        call_record["population_check"] = "grupo_no_disponible"
                 signature = call_signature(executed_call)
 
                 if signature in seen_calls:
@@ -1323,9 +1695,13 @@ def stream_answer(query, session, extra=None):
                         "name": executed_call["name"],
                     }
                     tool_started = time.perf_counter()
-                    payload = run_tool(executed_call)
-                    if redirect_note:
-                        payload["notes"] = [redirect_note, *payload.get("notes", [])]
+                    payload = skipped_payload or run_tool(executed_call)
+                    payload = gene_condition_fallback(executed_call, payload, query)
+                    if payload.get("condition_match"):
+                        call_record["condition_match"] = payload["condition_match"]
+                    extra_notes = [note for note in (redirect_note, population_note) if note]
+                    if extra_notes:
+                        payload["notes"] = [*extra_notes, *payload.get("notes", [])]
                     call_record["duration_ms"] = round((time.perf_counter() - tool_started) * 1000)
 
                     delivered, omitted = session.evidence.add_all(payload.get("evidence", []))
@@ -1403,6 +1779,7 @@ def stream_answer(query, session, extra=None):
             "latency_ms": round((time.perf_counter() - started) * 1000),
         })
         session.turn_index += 1
+        session.turn_variants.append(turn_rsids(query, record))
         append_turn(record, TURN_LOG_PATH)
     except GeneratorExit:
         # El consumidor cerró el generador antes de terminar (por ejemplo, el

@@ -156,6 +156,7 @@ class ConditionSearchTests(unittest.TestCase):
         result.as_dict.return_value = {}
         index = mock.Mock(search=mock.Mock(return_value=result))
         with mock.patch("rag.get_concept_index", return_value=index), \
+                mock.patch("rag.best_condition", return_value=None), \
                 mock.patch("rag.similar_conditions_by_vector", return_value=["Lactase persistence"]):
             payload = rag.run_tool(tool_call("definir_concepto", {"termino": "intolerancia a la lactosa"}))
         self.assertIn("Lactase persistence", payload["notes"][0])
@@ -166,6 +167,7 @@ class ConditionSearchTests(unittest.TestCase):
         result.as_dict.return_value = {}
         index = mock.Mock(search=mock.Mock(return_value=result))
         with mock.patch("rag.get_concept_index", return_value=index), \
+                mock.patch("rag.best_condition", return_value=None), \
                 mock.patch("rag.similar_conditions_by_vector", return_value=[]):
             payload = rag.run_tool(tool_call("definir_concepto", {"termino": "penetrancia"}))
         self.assertIn("buscar_en_internet", payload["notes"][0])

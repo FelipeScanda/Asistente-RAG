@@ -120,6 +120,7 @@ def run_metadata(run_id, queries_path):
         "max_tool_rounds": config.MAX_TOOL_ROUNDS,
         "max_answer_tokens": config.MAX_ANSWER_TOKENS,
         "tool_check": config.TOOL_CHECK,
+        "input_guard": config.INPUT_GUARD,
         "max_evidence_chars": config.MAX_EVIDENCE_CHARS,
         "max_turn_evidence_chars": config.MAX_TURN_EVIDENCE_CHARS,
         "prompt_version": rag.PROMPT_VERSION,
