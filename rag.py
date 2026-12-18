@@ -47,6 +47,7 @@ from evidence import (
     strip_urls,
     comparison_evidence,
     finalize_answer,
+    fix_unsupported_phrases,
     frequency_evidence,
     gene_summary_evidence,
     ontology_evidence,
@@ -411,6 +412,30 @@ def tool_payload(filters=None, evidence=None, notices=None, error=None, **extra)
     return json.dumps(payload, ensure_ascii=False, default=str)
 
 
+# Notas contra los datos de memoria junto a la evidencia (2026-12-18). En
+# pdev-guardia2, 19 de las 27 frases sin respaldo eran agregados de memoria:
+# funciones o impacto tras una definición del glosario ("su impacto puede ser
+# indetectable"), generalizaciones de artículos ("se usa ampliamente") y
+# descripciones de enfermedades ("la hemocromatosis es…").
+DEFINITION_NOTE = (
+    "Responde con la definición de la evidencia (puedes traducirla al español) y cítala. "
+    "No agregues funciones, usos, ejemplos, tipos, causas ni efectos que la definición no diga."
+)
+AMBIGUOUS_NOTE = (
+    "Si ningún candidato es exactamente el concepto preguntado, dile que no tienes su "
+    "definición; no combines las definiciones de candidatos distintos."
+)
+PUBMED_NOTE = (
+    "Son resúmenes de artículos: di lo que dice cada artículo y cítalo. No los generalices "
+    "('se usa ampliamente', 'permite…') ni completes con tu conocimiento; si ninguno "
+    "responde la pregunta, dilo."
+)
+CONDITION_NOTE = (
+    "La base no describe las enfermedades ni los rasgos: nómbralos sin explicar qué son, sus "
+    "síntomas ni cuánto cambia el riesgo, salvo lo que diga la evidencia."
+)
+
+
 def total_matches(rows):
     return rows[0]["total_matches"] if rows else 0
 
@@ -532,6 +557,8 @@ def buscar_estructuradamente(
         # El modelo decía "varias variantes" cuando había una sola con varios
         # alelos; el conteo explícito evita esa confusión.
         notes.append(f"Variantes distintas encontradas: {total_matches(rows)}.")
+        if filters.get("condition"):
+            notes.append(CONDITION_NOTE)
     consequences = [
         annotation.get("consequence")
         for row in rows for annotation in (row.get("annotations") or [])
@@ -806,12 +833,12 @@ def definir_concepto(termino: str) -> str:
                    for parent in match.term.get("parents", [])]
         evidence.append(concept_evidence(match.term, index.sources, parents))
 
-    notes = []
+    notes = [DEFINITION_NOTE] if evidence else []
     if result.status == "ambiguous":
         notes.append(
             f"La búsqueda de '{term}' encontró varios conceptos parecidos. Usa solo el que "
             "corresponda a lo que pregunta el usuario; si ninguno corresponde, dilo y no lo "
-            "definas con tu conocimiento."
+            "definas con tu conocimiento. " + AMBIGUOUS_NOTE
         )
     elif result.status == "not_found":
         # Un tema o enfermedad ("intolerancia a la lactosa") no es un concepto
@@ -875,9 +902,11 @@ def buscar_en_internet(consulta: str, limite: int = 3) -> str:
         logger.error("PubMed falló: %s", result["error"])
         return tool_payload(error="No se pudo consultar PubMed.")
 
+    sources = result["sources"]
     return tool_payload(
         {"consulta": consulta},
-        [pubmed_evidence(source) for source in result["sources"]],
+        [pubmed_evidence(source) for source in sources],
+        notes=[PUBMED_NOTE] if sources else [],
     )
 
 
@@ -1757,6 +1786,13 @@ def stream_answer(query, session, extra=None):
             answer_text, removed_urls = strip_urls(raw_answer)
         if removed_urls:
             logger.warning("Enlaces escritos por el modelo eliminados: %s", removed_urls)
+        phrase_fixes = []
+        if not prompt_leak:
+            # Contra toda la evidencia de la sesión: una respuesta puede
+            # apoyarse en evidencias de turnos anteriores.
+            answer_text, phrase_fixes = fix_unsupported_phrases(
+                answer_text, [item["content"] for item in session.evidence.items],
+            )
 
         answer, cited_ids, invalid_ids = finalize_answer(
             answer_text, session.evidence, allowed_ids,
@@ -1775,6 +1811,7 @@ def stream_answer(query, session, extra=None):
             "cited_ids": cited_ids,
             "invalid_citations": invalid_ids,
             "removed_urls": removed_urls,
+            "phrase_fixes": phrase_fixes,
             "blocked_prompt_leak": prompt_leak,
             "latency_ms": round((time.perf_counter() - started) * 1000),
         })

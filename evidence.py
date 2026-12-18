@@ -711,6 +711,69 @@ def strip_urls(text):
     return text, count
 
 
+# Correcciones de frases sin respaldo (fix_unsupported_phrases). Medidas
+# sobre los juicios de Claude de corridas anteriores (ver README, "Flujo de una
+# pregunta"): el nombre completo de un gen entre paréntesis y "missense cambia
+# un solo nucleótido" casi nunca estaban en la evidencia.
+GENE_IN_EVIDENCE = re.compile(r"\b(?:gen|Variante)\s+([A-Z][A-Z0-9-]{1,14})\b")
+GENE_EXPANSION = re.compile(
+    r"(\b([A-Z][A-Z0-9-]{1,14})(?:\*\*)?)\s*\(([A-Z][^()\n\[\]]{4,80}?)\)"
+)
+SENTENCE = re.compile(r"[^.\n]+(?:\.(?!\d)|\n|$)")
+MISSENSE = re.compile(r"missense|cambio de sentido|sentido err[oó]neo", re.IGNORECASE)
+ONE_NUCLEOTIDE = re.compile(
+    r"\b(un|una)\s+(?:solo|sola|[uú]nico|[uú]nica)\s+(nucle[oó]tido|base|par de bases)\b",
+    re.IGNORECASE,
+)
+SNV_MENTION = re.compile(r"\bSNVs?\b|single nucleotide|nucle[oó]tido [uú]nico", re.IGNORECASE)
+
+
+def fix_unsupported_phrases(text, evidence_texts):
+    """Corrige dos frases que el modelo escribe de memoria; devuelve (texto, cambios).
+
+    - El nombre completo de un gen entre paréntesis ("LDLR (Low-Density
+      Lipoprotein Receptor)") se quita si no aparece en ninguna evidencia: la
+      base solo tiene el símbolo. Solo para símbolos que la evidencia nombra
+      como gen o variante, así que "SNV (Single Nucleotide Variant)" queda.
+    - En una oración sobre missense_variant que no menciona SNV, "un solo
+      nucleótido" se cambia por "una o más bases", que es lo que dice la
+      definición de Sequence Ontology ("changes one or more bases") que el
+      modelo cita.
+
+    ``cambios`` es una lista de diccionarios (``kind``, ``before``, ``after``)
+    para el registro del turno.
+    """
+
+    evidence = " ".join(evidence_texts or [])
+    evidence_lower = evidence.lower()
+    genes = set(GENE_IN_EVIDENCE.findall(evidence))
+    changes = []
+
+    def drop_expansion(match):
+        symbol, expansion = match.group(2), match.group(3).strip()
+        if symbol not in genes or not re.search(r"[a-z]", expansion):
+            return match.group(0)
+        if expansion.lower() in evidence_lower:
+            return match.group(0)
+        changes.append({"kind": "nombre_gen", "before": match.group(0), "after": match.group(1)})
+        return match.group(1)
+
+    text = GENE_EXPANSION.sub(drop_expansion, text)
+
+    def fix_sentence(match):
+        sentence = match.group(0)
+        if not MISSENSE.search(sentence) or SNV_MENTION.search(sentence):
+            return sentence
+        fixed = ONE_NUCLEOTIDE.sub("una o más bases", sentence)
+        if fixed != sentence:
+            changes.append({"kind": "un_solo_nucleotido", "before": sentence.strip(),
+                            "after": fixed.strip()})
+        return fixed
+
+    text = SENTENCE.sub(fix_sentence, text)
+    return text, changes
+
+
 def citable_ids(registry, allowed_ids=None):
     """Números que una respuesta puede citar: existen en el registro y, si se
     entrega ``allowed_ids``, están en ese conjunto."""

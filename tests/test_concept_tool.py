@@ -68,14 +68,17 @@ class DefineConceptToolTest(unittest.TestCase):
         # En español solo el NHGRI tiene el nombre ("Alelo").
         self.assertEqual([item["key"] for item in define(self.index(), "alelos")["evidence"]],
                          ["concept:NHGRI:Allele"])
-        self.assertEqual(payload["notes"], [])
+        # Solo la nota contra agregar datos de memoria a la definición.
+        self.assertEqual(payload["notes"], [rag.DEFINITION_NOTE])
         self.assertEqual(payload["concept_search"]["status"], "found")
 
     def test_ambiguous_warns_to_choose(self):
         payload = define(self.index(threshold=0.6), "amino y stop")
         self.assertEqual(payload["concept_search"]["status"], "ambiguous")
         self.assertGreater(len(payload["evidence"]), 1)
-        self.assertIn("varios conceptos", payload["notes"][0])
+        self.assertEqual(payload["notes"][0], rag.DEFINITION_NOTE)
+        self.assertIn("varios conceptos", payload["notes"][1])
+        self.assertIn("no combines", payload["notes"][1])
 
     def test_not_found_forbids_memory_definition(self):
         payload = define(self.index(), "receta de pan")

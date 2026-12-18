@@ -175,3 +175,86 @@ class ConditionSearchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhraseFixTests(unittest.TestCase):
+    """Frases de memoria corregidas en la respuesta final (2026-12-18)."""
+
+    EVIDENCE = [
+        "Variante LDLR c.1773C>T (p.N591N) (rs688). Tipo: SNV. gen LDLR, transcrito NM_000527.5.",
+        "Variante GJB2 c.35del (rs80338939). Tipo: deletion. gen GJB2.",
+    ]
+
+    def fix(self, text, evidence=None):
+        from evidence import fix_unsupported_phrases
+        return fix_unsupported_phrases(text, self.EVIDENCE if evidence is None else evidence)
+
+    def test_gene_expansion_not_in_evidence_is_removed(self):
+        text, changes = self.fix("El gen **LDLR** (Low Density Lipoprotein Receptor) tiene 1 variante [1].")
+        self.assertEqual(text, "El gen **LDLR** tiene 1 variante [1].")
+        self.assertEqual(changes[0]["kind"], "nombre_gen")
+
+    def test_expansion_kept_if_in_evidence_or_not_a_gene(self):
+        evidence = self.EVIDENCE + ["GJB2 (Gap Junction Protein Beta 2) según NCBI Gene."]
+        for text in ("GJB2 (Gap Junction Protein Beta 2) [2].",
+                     "Es un SNV (Single Nucleotide Variant) [1].",
+                     "Está en APOE (Apolipoprotein E)."):  # APOE no está en la evidencia
+            with self.subTest(text=text):
+                self.assertEqual(self.fix(text, evidence), (text, []))
+
+    def test_missense_one_nucleotide(self):
+        text, changes = self.fix(
+            "- Consecuencia: missense_variant, que cambia un solo nucleótido y mantiene la longitud [2].\n"
+            "- Tipo: SNV, un cambio de un solo nucleótido [1]."
+        )
+        self.assertIn("missense_variant, que cambia una o más bases y mantiene", text)
+        self.assertIn("SNV, un cambio de un solo nucleótido", text)
+        self.assertEqual([change["kind"] for change in changes], ["un_solo_nucleotido"])
+
+    def test_missense_sentence_that_names_snv_is_kept(self):
+        text = "Es un SNV missense: cambia un solo nucleótido [1]."
+        self.assertEqual(self.fix(text), (text, []))
+
+
+class MemoryNoteTests(unittest.TestCase):
+
+    def test_pubmed_results_carry_note(self):
+        result = {"sources": [{"id": "1", "title": "T", "journal": "J", "publication_date": "2020",
+                               "abstract": "A.", "url": "u", "reference": "R"}]}
+        with mock.patch("rag.search_pubmed", return_value=result):
+            payload = rag.run_tool(tool_call("buscar_en_internet", {"consulta": "GRCh38"}))
+        self.assertEqual(payload["notes"], [rag.PUBMED_NOTE])
+        with mock.patch("rag.search_pubmed", return_value={"sources": []}):
+            payload = rag.run_tool(tool_call("buscar_en_internet", {"consulta": "x"}))
+        self.assertEqual(payload.get("notes", []), [])
+
+    def test_condition_results_carry_note(self):
+        row = {"total_matches": 1, "annotations": []}
+        with mock.patch("rag.search_structured", return_value=({"condition": "Obesity"}, [row])), \
+                mock.patch("rag.variant_evidence", return_value={"key": "v", "content": "V"}), \
+                mock.patch("rag.variant_type_labels", return_value=[]):
+            payload = rag.run_tool(tool_call("buscar_estructuradamente", {"condicion": "Obesity"}))
+        self.assertIn(rag.CONDITION_NOTE, payload["notes"])
+
+
+class PhraseFixInTurnTests(unittest.TestCase):
+
+    def test_turn_applies_and_logs_fixes(self):
+        import os
+        import tempfile
+        from langchain_core.messages import AIMessage
+        from test_tools import FakeLLM
+
+        session = rag.Session()
+        session.evidence.add_all([{"key": "v:1", "content": "Variante LDLR (rs688). gen LDLR.",
+                                   "citation": "Base GenomIA", "source_type": "genomia"}])
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(rag, "TURN_LOG_PATH", os.path.join(directory, "t.jsonl")), \
+                mock.patch.object(rag, "TOOL_CHECK", False), \
+                mock.patch.object(rag, "LLM", FakeLLM()), \
+                mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(AIMessage(
+                    content="Es del gen LDLR (Low Density Lipoprotein Receptor) [1]."))):
+            record = rag.answer_question("¿y de qué gen era?", session)
+        self.assertTrue(record["answer"].startswith("Es del gen LDLR [1]."))
+        self.assertEqual(record["phrase_fixes"][0]["kind"], "nombre_gen")
+        self.assertIn("Low Density", record["raw_answer"])

@@ -515,6 +515,65 @@ definición oficial que citar:
      como un grupo que la base no tiene, aunque PAGE y TOPMED son de Estados
      Unidos (RA correcta porque `abstain` es aceptable; CR 0). No se ajustó,
      porque salió de `preguntas-v2`.
+   - **Datos de memoria junto a la evidencia** (2026-12-18, evaluado en
+     `pdev-memoria` y `pv2-memoria`; no cambia `PROMPT_VERSION`). En `pdev-guardia2`, 19 de las 27 frases
+     sin respaldo eran agregados de memoria. Dos cambios:
+     - Notas en la salida de las herramientas: `definir_concepto` pide
+       responder con la definición y no agregar funciones, usos, ejemplos ni
+       efectos (`DEFINITION_NOTE`), y no combinar candidatos ambiguos;
+       `buscar_en_internet` pide decir lo que dice cada artículo sin
+       generalizarlos (`PUBMED_NOTE`); una búsqueda por condición con
+       resultados pide no describir la enfermedad (`CONDITION_NOTE`).
+     - Corrección de frases en la respuesta final
+       (`evidence.fix_unsupported_phrases`, `phrase_fixes` en el registro;
+       `raw_answer` conserva el texto original): se quita el nombre completo
+       de un gen entre paréntesis si no está en ninguna evidencia de la
+       sesión ("LDLR (Low-Density Lipoprotein Receptor)" → "LDLR"), y en
+       una oración sobre missense que no menciona SNV, "un solo nucleótido"
+       pasa a "una o más bases" (la definición de SO que el modelo cita).
+       Medido sobre los juicios de seis corridas (`pdev`/`pv2` de
+       `concepto`, `salidas` y `guardia`): de 68 cambios, 57 caen en frases
+       juzgadas sin respaldo, 10 en casos mixtos y 1 en una frase juzgada
+       con respaldo (un juicio inconsistente: K-010 de `pv2-guardia`).
+       Cota superior estimada: CF de `pdev-guardia2` 89,1 → 91,4 %, de
+       `pv2-guardia` 90,5 → 92,1 % (nuevas 87,2 → 88,2 %). Solo se aplica a
+       la respuesta oficial: el texto provisional del streaming puede
+       mostrar la frase original hasta el evento `done`.
+     - Prueba manual en el Mac (6 preguntas de `preguntas-dev`, no es
+       medición): las definiciones de sinónima, exón e indel se limitan
+       más a la evidencia, pero GRCh38 sigue generalizando los artículos
+       ("se usa como referencia en estudios genómicos").
+     - **Medido (2026-12-18, V100S con CUDA, mismo prompt `f9d04312865f`):**
+       `pdev-memoria-v100s-2026-12-18` (35 juicios reutilizados, 19 nuevos;
+       8 frases corregidas; 1 respuesta cortada en 2048 tokens, K-004 como
+       antes) y `pv2-memoria-v100s-2026-12-18` (120 reutilizados, 57 nuevos;
+       14 frases corregidas; ninguna cortada; media 8,4 s, mediana 7,8 s).
+
+       | Corrida | Subconjunto | CR | CF | RA | F1 abst. |
+       |---|---|---|---|---|---|
+       | `pdev-guardia2` | 54 de dev | 97,6 % | 89,1 % | 100 % | 100 % |
+       | `pdev-memoria` | 54 de dev | 97,6 % | 94,3 % | 100 % | 100 % |
+       | `pv2-guardia` | 93 de v1 | 100 % | 93,6 % | 100 % | 100 % |
+       | `pv2-memoria` | 93 de v1 | 100 % | 96,3 % | 100 % | 100 % |
+       | `pv2-guardia` | 84 nuevas | 95,7 % | 87,2 % | 100 % | 100 % |
+       | `pv2-memoria` | 84 nuevas | 95,6 % | 90,0 % | 100 % | 100 % |
+       | `pv2-guardia` | Total | 98,0 % | 90,5 % | 100 % | 100 % |
+       | `pv2-memoria` | Total | 98,0 % | 93,3 % | 100 % | 100 % |
+
+       CF por categoría nueva en `pv2` (guardia → memoria): I 90,2 → 93,5,
+       J 69,5 → 80,0, K 84,0 → 84,1, L 91,0 → 91,8, M 90,8 → 93,1 %. En
+       `pv2`, CF sube en 26 preguntas y baja en 10. Mejoran las definiciones
+       que ahora se limitan al glosario (J-004, J-005, J-008, J-011) y
+       desaparecen "un solo nucleótido" y los nombres de genes expandidos.
+       Siguen los datos de memoria en J-002 ("patogénica" definida de
+       memoria aunque ClinVar remite a ACMG/AMP; 0,33 → 0), H-03-T3 y E-006
+       (generalizan los artículos de PubMed pese a `PUBMED_NOTE`), K-010
+       ("la genética del alcohol se refiere a…") y M-02-T1 ("la intolerancia
+       a la lactosa está relacionada con rs4988235"). Supuesto (no se
+       repitió la corrida): parte de la subida es variación de la generación,
+       porque el texto cambia aun con el mismo contexto; la corrección de
+       frases explica a lo más ~1,6 puntos en pv2 (cota medida antes).
+       Las 93 de v1 cumplen el criterio con más margen que `pv2-guardia`.
 2. `evidence.py` convierte cada resultado en una evidencia numerada `[n]`
    (texto con campos etiquetados, cita y clave para deduplicar) y limita el
    texto que llega al LLM. Una variante multialélica se presenta como un solo
