@@ -1,0 +1,41 @@
+{
+  "run_id": "pdev-concepto2-v100s-2026-12-17",
+  "started_at": "2026-12-17T23:33:13.317880+00:00",
+  "git": {
+    "commit": "bf758999130d5bc27ac8ce7e64875081ee1f0dca",
+    "dirty": true
+  },
+  "queries_file": "evaluation/preguntas_dev.jsonl",
+  "queries_sha256": "c1a72bde868d12376d956b3e052f11541e135fa3288f36fafcb9dadb343c54a5",
+  "llm_model": "qwen3:8b",
+  "extraction_model": "qwen3:8b",
+  "llm_reasoning": false,
+  "ollama_num_ctx": 16384,
+  "ollama_server": {
+    "OLLAMA_FLASH_ATTENTION": null,
+    "OLLAMA_KV_CACHE_TYPE": null
+  },
+  "max_tool_calls": 3,
+  "max_tool_rounds": 2,
+  "max_answer_tokens": 2048,
+  "tool_check": true,
+  "max_evidence_chars": 2000,
+  "max_turn_evidence_chars": 8000,
+  "prompt_version": "08744d25fc29",
+  "tools": [
+    "buscar_estructuradamente",
+    "consultar_frecuencia_poblacional",
+    "comparar_frecuencias",
+    "resumir_gen",
+    "listar_poblaciones",
+    "consultar_release",
+    "definir_concepto",
+    "buscar_en_internet"
+  ],
+  "concept_search": {
+    "embedding_model": "embeddinggemma",
+    "threshold": 0.49,
+    "margin": 0.08,
+    "glossary_sha256": "a29118fc489610f1c0e891ff45188af14d9cbdbbc337af0376b62bab781bac53"
+  }
+}

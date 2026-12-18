@@ -118,12 +118,47 @@ def run_metadata(run_id, queries_path):
         "ollama_server": ollama_server_settings(),
         "max_tool_calls": config.MAX_TOOL_CALLS,
         "max_tool_rounds": config.MAX_TOOL_ROUNDS,
+        "max_answer_tokens": config.MAX_ANSWER_TOKENS,
         "tool_check": config.TOOL_CHECK,
         "max_evidence_chars": config.MAX_EVIDENCE_CHARS,
         "max_turn_evidence_chars": config.MAX_TURN_EVIDENCE_CHARS,
         "prompt_version": rag.PROMPT_VERSION,
         "tools": [tool.name for tool in rag.TOOLS],
+        "concept_search": concept_search_settings(),
     }
+
+
+def concept_search_settings():
+    """Modelo de embeddings, umbral, margen y glosario de ``definir_concepto``."""
+
+    if "definir_concepto" not in rag.TOOLS_BY_NAME:
+        return None
+    index = rag.get_concept_index()
+    return {
+        "embedding_model": index.model_name,
+        "threshold": index.threshold,
+        "margin": index.margin,
+        "glossary_sha256": index.glossary_digest,
+    }
+
+
+def warm_up_concept_vectors():
+    """Calcula o carga los vectores del glosario antes de la primera pregunta.
+
+    Si no, la primera pregunta que llega a la búsqueda vectorial suma ese
+    tiempo (~1 min la primera vez) a su latencia. Si Ollama falla, la
+    búsqueda vectorial informará el error en cada pregunta: se avisa aquí.
+    """
+
+    if "definir_concepto" not in rag.TOOLS_BY_NAME:
+        return None
+    started = time.perf_counter()
+    try:
+        rag.get_concept_index().build_vectors()
+    except Exception as error:
+        logging.warning("No se pudieron preparar los vectores de conceptos: %s", error)
+        return None
+    return round(time.perf_counter() - started, 2)
 
 
 def completed_ids(results_path):
@@ -193,6 +228,9 @@ def main():
         )
 
     total = sum(len(unit) for unit in pending)
+    seconds = warm_up_concept_vectors() if pending else None
+    if seconds is not None:
+        print(f"Vectores de conceptos listos en {seconds} s")
     print(f"Ejecutando {total} preguntas ({len(done)} ya completadas) en {run_dir}")
     count = 0
     for unit in pending:

@@ -782,6 +782,11 @@ class AnswerQuestionTests(unittest.TestCase):
         self.assertEqual(fake.checks, 0)
         self.assertNotIn("tool_check", record)
 
+    def test_answers_have_token_limit(self):
+        # Sin num_predict, DEV-K-004 generó 46.094 tokens en una llamada.
+        self.assertEqual(rag.LLM.num_predict, rag.MAX_ANSWER_TOKENS)
+        self.assertGreaterEqual(rag.MAX_ANSWER_TOKENS, 1618)   # máximo de corridas anteriores
+
     def test_ontology_call_with_rsid_runs_structured_search(self):
         first = AIMessage(content="", tool_calls=[
             tool_call("definir_concepto", {"termino": "rs 6025"}),

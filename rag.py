@@ -32,6 +32,7 @@ from config import (
     OLLAMA_BASE_URL,
     OLLAMA_NUM_CTX,
     OLLAMA_TIMEOUT,
+    MAX_ANSWER_TOKENS,
     TOOL_CHECK,
     TURN_LOG_PATH,
 )
@@ -773,6 +774,8 @@ LLM = ChatOllama(
     temperature=0,
     reasoning=LLM_REASONING,
     num_ctx=OLLAMA_NUM_CTX,
+    # Corta las respuestas en bucle (ver MAX_ANSWER_TOKENS en config.py).
+    num_predict=MAX_ANSWER_TOKENS,
     client_kwargs={"timeout": OLLAMA_TIMEOUT},
 )
 LLM_WITH_TOOLS = LLM.bind_tools(TOOLS)
@@ -937,6 +940,8 @@ def llm_call_metrics(message, round_number, seconds, first_token_seconds=None):
         "prompt_ms": ms("prompt_eval_duration"),
         "output_tokens": meta.get("eval_count"),
         "output_ms": ms("eval_duration"),
+        # "length": la respuesta se cortó en MAX_ANSWER_TOKENS.
+        "done_reason": meta.get("done_reason"),
     }
 
 

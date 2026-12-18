@@ -51,7 +51,7 @@ PubMed, que devuelve artículos que no los definen (en
 La búsqueda semántica antigua (`semantic_search.py`, base `rag_demo` con
 pgvector) está desconectada y quedó reemplazada por `concept_search.py`.
 
-### Glosario de conceptos con búsqueda vectorial (pasos 1 a 4 hechos)
+### Glosario de conceptos con búsqueda vectorial (hecho y evaluado)
 
 Propuesto el 2026-12-17 para que las preguntas de conceptos tengan una
 definición oficial que citar:
@@ -231,8 +231,8 @@ definición oficial que citar:
        y con 18 negativos y 78 frases las diferencias de pocos puntos no
        son concluyentes.
 5. **Herramienta `definir_concepto`** (paso 4, hecho el 2026-12-17;
-   **cambia el prompt: `PROMPT_VERSION` 08744d25fc29, sin evaluar**, por eso
-   falla `tests/test_migration.py` hasta el paso 5). Reemplaza a
+   **cambia el prompt: `PROMPT_VERSION` 08744d25fc29**, evaluado en el
+   punto 6, y congelado el mismo día). Reemplaza a
    `definir_termino_variante`: una sola herramienta de definiciones para que
    el modelo no tenga que elegir entre dos parecidas.
    - Recibe solo el término, en español o inglés, y usa
@@ -270,14 +270,53 @@ definición oficial que citar:
      PubMed (también "que es ensembl", aunque el artículo de Ensembl Plants
      lo lleva a decir "principalmente para plantas"). "penetrancia" no está
      en el glosario: dice que no tiene definición y ofrece buscar.
-6. Evaluar con `preguntas-dev` (ajustar el prompt solo con ese conjunto) y
-   luego `preguntas-v2` completo; si cumple el criterio, congelar el prompt
-   nuevo.
+6. **Evaluación (2026-12-17, V100S con CUDA, Ollama por omisión,
+   embeddinggemma 0,49 / 0,08; juicios de Claude).** Primero
+   `preguntas-dev` (`pdev-concepto2-v100s-2026-12-17`) y, sin tocar el
+   prompt, `preguntas-v2` completo (`pv2-concepto-v100s-2026-12-17`, 29
+   juicios reutilizados y 148 nuevos). Comparación con
+   `pv2-check3-v100s-2026-12-17` (prompt `06b64b10cb4e`):
+
+   | Subconjunto | Corrida | CR | CF | RA | F1 abst. | Sin herramientas |
+   |---|---|---|---|---|---|---|
+   | 93 de v1 | `pv2-check3` | 97,5 % | 95,1 % | 100 % | 100 % | 0 % |
+   | 93 de v1 | `pv2-concepto` | 97,5 % | 93,8 % | 100 % | 100 % | 0 % |
+   | 84 nuevas | `pv2-check3` | 77,1 % | 73,5 % | 89,3 % | 83,3 % | 4,8 % |
+   | 84 nuevas | `pv2-concepto` | 88,7 % | 84,5 % | 88,1 % | 80,0 % | 3,6 % |
+   | J (conceptos, 11) | `pv2-check3` | 36,4 % | 38,8 % | 81,8 % | — | 0 % |
+   | J (conceptos, 11) | `pv2-concepto` | 90,9 % | 69,5 % | 100 % | — | 0 % |
+   | Total | `pv2-check3` | 88,1 % | 84,9 % | 94,9 % | 93,5 % | 2,3 % |
+   | Total | `pv2-concepto` | 93,4 % | 89,4 % | 94,4 % | 92,3 % | 1,7 % |
+
+   - Las 93 de `preguntas-v1` cumplen el criterio (RA y F1 100 %, CF ≥ ~93 %),
+     con poco margen. La bajada de CF (−1,3 puntos) es variación de la
+     generación: el cambio de prompt cambia el texto de 74 de esas 93
+     respuestas aunque 83 tengan el mismo contexto (por ejemplo E-002, mismo
+     contexto, CF 1 → 0,5; D-004, 0,56 → 1).
+   - Mejoran por el glosario: VUS, ADN, alelo, homocigoto/heterocigoto,
+     mutación sin sentido y farmacogenética se definen con NHGRI (CF 0 o
+     0,5 → 1); "q significa que una variante sea patogenica" explica que
+     ClinVar remite a ACMG/AMP. Media 8,4 s (antes 8,5 s).
+   - Empeoran por el glosario: "quiero saber sobre mis genes" define "gen"
+     en vez de pedir que precise (como K-001 de `preguntas-dev`);
+     "me interesa la genetica del alcohol" e "intolerancia a la lactosa"
+     reciben `not_found` y el modelo solo ofrece buscar (antes daba la
+     ficha de rs671 o buscaba en PubMed): la nota de `not_found` manda a
+     `buscar_en_internet` solo si el término es un recurso.
+   - Siguen: datos de memoria junto a la definición ("región no
+     codificante", "puede afectar el splicing", expandir AMP mal) y
+     "missense cambia un solo nucleótido".
 
 ## Flujo de una pregunta
 
 1. El LLM decide qué herramientas usar (hasta `GENOMIA_MAX_TOOL_CALLS`, en
-   hasta `GENOMIA_MAX_TOOL_ROUNDS` rondas). Las llamadas repetidas no se
+   hasta `GENOMIA_MAX_TOOL_ROUNDS` rondas). Cada respuesta del LLM tiene un
+   máximo de `GENOMIA_MAX_ANSWER_TOKENS` tokens (2.048, `num_predict`; el
+   registro marca `done_reason: "length"` si se cortó): en
+   `pdev-concepto-v100s-2026-12-17` DEV-K-004 ("que me recomiendas
+   preguntar") entró en bucle y generó 46.094 tokens en 22 min, sin que
+   `OLLAMA_TIMEOUT` lo cortara (los tokens llegaban sin pausa). En el Mac la
+   misma pregunta respondió con 312 tokens. Las llamadas repetidas no se
    ejecutan dos veces. Dos correcciones en código (`rag.py`):
    - **Comprobación de herramientas** (`check_missing_tools`,
      `GENOMIA_TOOL_CHECK=1` por omisión, `0` la desactiva): si la primera
@@ -683,14 +722,17 @@ A100 no siempre están libres: el asistente no debe depender de ellas.
 
 ### Prompt congelado
 
-El prompt vigente es la versión `06b64b10cb4e`: el prompt del sistema más
-los mensajes y respuestas fijas de la comprobación de herramientas
-(`PROMPT_VERSION` los incluye si `GENOMIA_TOOL_CHECK` está activa). Se evaluó
-en `pv2-check3-v100s-2026-12-17` (V100S): en las 93 preguntas de
-`preguntas-v1`, CR 97,5 %, CF 95,1 %, RA 100 % y F1 de abstención 100 %; en
-las 84 nuevas, CR 77,1 %, CF 73,5 %, RA 89,3 %. La versión anterior,
-`16072cd5a706` (`v3-2026-12-02`: CR 100 %, CF 95,2 %, RA 100 %), sigue en la
-historia de git. `tests/test_migration.py` falla si el prompt cambia: cualquier
+El prompt vigente es la versión `08744d25fc29` (2026-12-17, tag git
+`prompt-08744d25fc29`): el prompt del sistema con la herramienta
+`definir_concepto` más los mensajes y respuestas fijas de la comprobación de
+herramientas (`PROMPT_VERSION` los incluye si `GENOMIA_TOOL_CHECK` está
+activa). Se evaluó en `pv2-concepto-v100s-2026-12-17` (V100S): en las 93
+preguntas de `preguntas-v1`, CR 97,5 %, CF 93,8 %, RA 100 % y F1 de
+abstención 100 %; en las 84 nuevas, CR 88,7 %, CF 84,5 %, RA 88,1 % (detalle
+en "Glosario de conceptos con búsqueda vectorial", punto 6). Las versiones anteriores siguen en la
+historia de git: `06b64b10cb4e` (tag `prompt-06b64b10cb4e`,
+`pv2-check3-v100s-2026-12-17`: 93 de v1 con CR 97,5 %, CF 95,1 %, RA 100 %)
+y `16072cd5a706` (`v3-2026-12-02`: CR 100 %, CF 95,2 %, RA 100 %). `tests/test_migration.py` falla si el prompt cambia: cualquier
 cambio debe justificarse, volver a evaluarse completo y actualizar
 `FROZEN_PROMPT_VERSION`. No se ajusta el prompt con las preguntas de la
 evaluación final, para no sobreajustarlo a ellas.

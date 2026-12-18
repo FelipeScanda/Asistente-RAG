@@ -254,12 +254,13 @@ class NewToolTests(unittest.TestCase):
         message = AIMessage(content="x", response_metadata={
             "load_duration": 2_000_000, "prompt_eval_count": 900,
             "prompt_eval_duration": 1_500_000_000, "eval_count": 120, "eval_duration": 6_000_000_000,
+            "done_reason": "length",
         })
         metrics = rag.llm_call_metrics(message, 0, 7.6)
         self.assertEqual(metrics, {
             "round": 0, "wall_ms": 7600, "first_token_ms": None, "load_ms": 2,
             "prompt_tokens": 900,
-            "prompt_ms": 1500, "output_tokens": 120, "output_ms": 6000,
+            "prompt_ms": 1500, "output_tokens": 120, "output_ms": 6000, "done_reason": "length",
         })
         self.assertIsNone(rag.llm_call_metrics(AIMessage(content="x"), 1, 0.1)["prompt_tokens"])
         self.assertEqual(rag.llm_call_metrics(message, 0, 7.6, 0.25)["first_token_ms"], 250)

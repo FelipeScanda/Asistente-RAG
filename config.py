@@ -80,6 +80,12 @@ def _get_int(name, default):
 # Agente: límites por pregunta del usuario.
 MAX_TOOL_CALLS = _get_int("GENOMIA_MAX_TOOL_CALLS", 3)
 MAX_TOOL_ROUNDS = _get_int("GENOMIA_MAX_TOOL_ROUNDS", 2)
+# Máximo de tokens por respuesta del LLM (num_predict de Ollama). Sin límite,
+# una respuesta en bucle seguía hasta agotar el tiempo: en
+# pdev-concepto-v100s-2026-12-17 (DEV-K-004) una sola llamada generó 46.094
+# tokens en 22 min, y OLLAMA_TIMEOUT no la corta porque llegan tokens sin
+# pausa. En 3.848 llamadas de corridas anteriores el máximo fue 1.618 tokens.
+MAX_ANSWER_TOKENS = _get_int("GENOMIA_MAX_ANSWER_TOKENS", 2048)
 # Comprobación de herramientas: si el modelo responde sin consultar ninguna
 # herramienta, se le pregunta una vez si el mensaje necesitaba una (evita
 # respuestas de memoria). "0" la desactiva, para comparar.
