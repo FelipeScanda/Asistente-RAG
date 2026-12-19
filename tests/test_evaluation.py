@@ -10,6 +10,7 @@ from unittest import mock
 from evaluation.build_queries import (
     PREGUNTAS_DEV_MANUAL,
     PREGUNTAS_V2_MANUAL,
+    PREGUNTAS_V3_MANUAL,
     QUERY_SETS,
     TOOL_NAMES,
     load_manual,
@@ -235,7 +236,7 @@ class QuerySetTests(unittest.TestCase):
             return [json.loads(line) for line in lines if line.strip()]
 
     def test_manual_files_are_valid(self):
-        for path in (PREGUNTAS_V2_MANUAL, PREGUNTAS_DEV_MANUAL):
+        for path in (PREGUNTAS_V2_MANUAL, PREGUNTAS_V3_MANUAL, PREGUNTAS_DEV_MANUAL):
             with self.subTest(path=path.name):
                 self.assertEqual(validate_items(load_manual(path)), [])
 
@@ -262,6 +263,18 @@ class QuerySetTests(unittest.TestCase):
                    if normalized_question(i["question"]) in evaluation]
         self.assertEqual(overlap, [])
 
+    def test_verification_set_is_new(self):
+        """preguntas-v3 no repite ninguna pregunta de preguntas-v2 ni de preguntas-dev."""
+
+        earlier = {normalized_question(i["question"])
+                   for path in (QUERY_SETS["preguntas-v2"][0], QUERY_SETS["preguntas-dev"][0])
+                   for i in self.read_jsonl(path)}
+        verification = load_manual(PREGUNTAS_V3_MANUAL)
+        self.assertTrue(all(i["id"].startswith("V3-") for i in verification))
+        repeated = [i["question"] for i in verification
+                    if normalized_question(i["question"]) in earlier]
+        self.assertEqual(repeated, [])
+
     def test_generated_files_match_their_sources(self):
         """preguntas_v2.jsonl = queries.jsonl + las manuales; preguntas_dev.jsonl = las de desarrollo.
 
@@ -274,6 +287,8 @@ class QuerySetTests(unittest.TestCase):
         self.assertEqual(v2[len(v1):], manual_items(load_manual(PREGUNTAS_V2_MANUAL)))
         self.assertEqual(self.read_jsonl(QUERY_SETS["preguntas-dev"][0]),
                          manual_items(load_manual(PREGUNTAS_DEV_MANUAL)))
+        self.assertEqual(self.read_jsonl(QUERY_SETS["preguntas-v3"][0]),
+                         manual_items(load_manual(PREGUNTAS_V3_MANUAL)))
 
     def test_tool_names_match_rag(self):
         import rag

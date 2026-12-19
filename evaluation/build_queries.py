@@ -2,7 +2,7 @@
 
 Uso (desde la raíz del proyecto):
 
-    python -m evaluation.build_queries [--set preguntas-v1|preguntas-v2|preguntas-dev] [--seed 2026] [--output ...]
+    python -m evaluation.build_queries [--set preguntas-v1|preguntas-v2|preguntas-v3|preguntas-dev] [--seed 2026] [--output ...]
 
 Conjuntos (``--set``):
 
@@ -13,6 +13,12 @@ Conjuntos (``--set``):
   misma semilla y la misma base) más las preguntas escritas a mano de
   ``evaluation/preguntas_v2_manual.json`` (I–M): informales, conceptuales,
   vagas, trampas y conversaciones informales.
+- ``preguntas-v3`` → ``evaluation/preguntas_v3.jsonl``: conjunto de **verificación**
+  a ciegas (``evaluation/preguntas_v3_manual.json``, 102 preguntas escritas a
+  mano en todas las categorías A–M, con variantes y genes poco o nada usados
+  en los otros conjuntos). Se escribió el 2026-12-19, después de congelar el
+  prompt y antes de correr el asistente sobre él: mide si las mejoras
+  hechas mirando ``preguntas-v2`` se generalizan. No se usa para ajustar.
 - ``preguntas-dev`` → ``evaluation/preguntas_dev.jsonl``: conjunto de **desarrollo**
   (``evaluation/preguntas_dev_manual.json``), con las mismas categorías I–M
   pero otras preguntas. Es el único que se usa para ajustar el prompt; el de
@@ -68,6 +74,7 @@ DEFAULT_OUTPUT = ROOT / "evaluation" / "queries.jsonl"
 MANUAL_FILE = ROOT / "evaluation" / "manual_queries.json"
 PREGUNTAS_V2_MANUAL = ROOT / "evaluation" / "preguntas_v2_manual.json"
 PREGUNTAS_DEV_MANUAL = ROOT / "evaluation" / "preguntas_dev_manual.json"
+PREGUNTAS_V3_MANUAL = ROOT / "evaluation" / "preguntas_v3_manual.json"
 
 # Conjunto → (archivo de salida, incluye las 93 generadas, archivo manual extra).
 # Se llaman "preguntas-..." para no confundirlos con los nombres de las
@@ -75,6 +82,7 @@ PREGUNTAS_DEV_MANUAL = ROOT / "evaluation" / "preguntas_dev_manual.json"
 QUERY_SETS = {
     "preguntas-v1": (DEFAULT_OUTPUT, True, None),
     "preguntas-v2": (ROOT / "evaluation" / "preguntas_v2.jsonl", True, PREGUNTAS_V2_MANUAL),
+    "preguntas-v3": (ROOT / "evaluation" / "preguntas_v3.jsonl", False, PREGUNTAS_V3_MANUAL),
     "preguntas-dev": (ROOT / "evaluation" / "preguntas_dev.jsonl", False, PREGUNTAS_DEV_MANUAL),
 }
 
