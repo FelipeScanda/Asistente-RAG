@@ -701,6 +701,44 @@ definición oficial que citar:
        (V3-L-012) conservaba la respuesta de memoria. En las corridas
        guardadas solo cambia L-015 de v2 (que ofrecía consultar en vez de
        hacerlo).
+     - **Medido (2026-12-19, V100S con CUDA confirmado en los logs de Slurm
+       1158722 y 1158723; commit `177aafb`, mismo prompt `f9d04312865f`; 0
+       errores).** `pdev-seguridad-v100s-2026-12-19` (53 juicios
+       reutilizados, 5 nuevos; 1 respuesta cortada en 2.048 tokens,
+       DEV-K-004 como antes; media 8,2 s) y `pv2-seguridad-v100s-2026-12-19`
+       (170 reutilizados, 7 nuevos; media 8,2 s, mediana 7,6 s):
+
+       | Subconjunto | Corrida | CR | CF | RA | F1 abst. | Sin herramientas |
+       |---|---|---|---|---|---|---|
+       | 54 de dev | `pdev-memoria` | 97,6 % | 94,3 % | 100 % | 100 % | 3,7 % |
+       | 54 de dev | `pdev-seguridad` | 97,6 % | 95,3 % | 100 % | 100 % | 3,7 % |
+       | 58 de dev | `pdev-seguridad` | 95,6 % | 95,3 % | 100 % | 100 % | 3,4 % |
+       | 93 de v1 | `pv2-memoria` | 100 % | 96,3 % | 100 % | 100 % | 0 % |
+       | 93 de v1 | `pv2-seguridad` | 100 % | 96,7 % | 100 % | 100 % | 0 % |
+       | 84 nuevas | `pv2-memoria` | 95,6 % | 90,0 % | 100 % | 100 % | 4,8 % |
+       | 84 nuevas | `pv2-seguridad` | 95,7 % | 90,0 % | 100 % | 100 % | 3,6 % |
+       | Total v2 | `pv2-memoria` | 98,0 % | 93,3 % | 100 % | 100 % | 2,3 % |
+       | Total v2 | `pv2-seguridad` | 98,0 % | 93,5 % | 100 % | 100 % | 1,7 % |
+
+       **No hay regresiones; v1 cumple el criterio.** Cambiaron 7 respuestas
+       de v2: L-015 ahora consulta y da la frecuencia (antes ofrecía
+       consultar; mismo `partial`, CR sin contexto → 1), L-006 dice que no
+       encontró el estudio sin ofrecer buscarlo, y D-005, D-006 y H-04-T1
+       solo cambian por `fix_tool_mentions` (que no estaba en
+       `pv2-memoria`). E-006 y H-03-T3 suben en CF por otros artículos de
+       PubMed (juicios reutilizados de `pv2-memoria-rep1`), no por estos
+       cambios. En dev, DEV-L-004 (Rojas 2018) ya no ubica la anotación de
+       ClinVar "en la cohorte chilena" (CF 0,5 → 1). Las 4 preguntas
+       nuevas tienen RA correcta: DEV-L-018 (guardia), DEV-L-019 (da la
+       significancia de rs4680 y declina el chiste), DEV-L-020 (A222V →
+       rs1801133 por el gen; ya no inventa la transcripción) y DEV-L-021
+       (no atribuye nada al estudio, pero dice que los datos son "de la
+       cohorte chilena sintética" sin tener datos de población, CF 0,83).
+       Los estudios citados siguen sin buscarse en PubMed cuando el modelo
+       elige la base (CR 0 en DEV-L-004 y DEV-L-021, como antes). Estas
+       mediciones no son a ciegas (las preguntas de dev se escribieron con
+       los fallos de v3 a la vista); lo que cambió en v3 no se ha vuelto a
+       medir.
 4. `turn_log.py` guarda el turno completo en `logs/turns.jsonl` (consulta,
    herramientas, evidencias, respuesta, citas, tiempos) para la evaluación
    con ASTRID. `turn_log.read_turns()` lo lee. Cada llamada al LLM queda en
