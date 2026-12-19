@@ -821,7 +821,12 @@ def replace_tool_names(text):
     """
 
     # "a el" / "de el" no se contraen: la frase queda entendible y es raro.
-    return TOOL_MENTION.sub(lambda m: TOOL_PUBLIC_NAMES[m.group(1).lower()][0], text)
+    def public(match):
+        name = TOOL_PUBLIC_NAMES[match.group(1).lower()][0]
+        # "La herramienta X no..." al comienzo de una oración sigue con mayúscula.
+        return name[0].upper() + name[1:] if match.group(0)[0].isupper() else name
+
+    return TOOL_MENTION.sub(public, text)
 
 
 def _rewrite_tool_sentence(body, tool):

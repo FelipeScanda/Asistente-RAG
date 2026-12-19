@@ -76,7 +76,7 @@ from search_variant import (
 )
 from concept_search import get_concept_index
 from condition_search import best_condition, similar_conditions_by_vector
-from input_guard import classify_input, normalize as normalize_text
+from input_guard import CONCRETE, classify_input, normalize as normalize_text
 from sequence_ontology import glossary_for
 from turn_log import append_turn
 from web_search import search_pubmed
@@ -1199,6 +1199,170 @@ def check_population(tool_call, user_texts):
     return tool_call, note, empty
 
 
+IDENTIFIER_TOOLS = ("buscar_estructuradamente", "consultar_frecuencia_poblacional", "comparar_frecuencias")
+# "rs-1801133", "RS 1801133" o "rs_1801133" se escriben a veces así: cuentan
+# como el mismo rsID.
+RSID_SEPARATOR = re.compile(r"\b(rs)[\s_-]+(?=\d)", re.IGNORECASE)
+
+
+# Accesión de una secuencia de referencia en un HGVS ("NM_000249.4",
+# "NC_000001.11"); se compara sin la versión.
+ACCESSION_RE = re.compile(r"\b(?:N[MCPGRT]|X[MPR])_\d+(?:\.\d+)?\b", re.IGNORECASE)
+
+
+def _accession(text):
+    return text.split(".")[0].lower()
+
+
+def known_rsids(texts):
+    """rsID (con o sin separador tras "rs") y accesiones HGVS de los textos."""
+
+    found = set()
+    for text in texts:
+        text = RSID_SEPARATOR.sub(r"\1", text or "")
+        found.update(rs.lower() for rs in RSID_RE.findall(text))
+        found.update(_accession(acc) for acc in ACCESSION_RE.findall(text))
+    return found
+
+
+# Símbolo de gen escrito por el usuario: mayúsculas y dígitos, con al menos
+# una letra ("HFE", "MTHFR", "CYP2C9"); se confirma contra la base.
+USER_GENE = re.compile(r"(?<![\w-])[A-Z][A-Z0-9-]{1,14}(?![\w-])")
+
+
+def named_gene(text):
+    """Primer gen de la base escrito por el usuario en ``text``, o None."""
+
+    for token in USER_GENE.findall(text or ""):
+        if token.startswith("RS") or not any(ch.isalpha() for ch in token):
+            continue
+        try:
+            if published_variant_exists({"gene": token}):
+                return token
+        except Exception:  # sin base: no se puede confirmar
+            logger.warning("No se pudo comprobar el gen %s", token)
+            return None
+    return None
+
+
+def check_identifier(tool_call, known, query=""):
+    """Revisa una llamada con un rsID o HGVS que nadie escribió ni apareció en evidencias.
+
+    En "la variante C282Y de HFE es patogenica?" el modelo buscó rs1800499,
+    un rsID escrito de memoria (y equivocado), no lo encontró y agregó la
+    hemocromatosis de memoria (pv3-base V3-L-009). En pv2-memoria,
+    pdev-memoria y pv3-base, de 297 llamadas solo esa usó un rsID que no
+    estaba en los mensajes del usuario ni en las evidencias de la
+    conversación ("rs-1801133" cuenta como rs1801133). Vale también para la
+    accesión de un HGVS (NM_, NC_…): en esas corridas ninguna fue inventada;
+    en una prueba manual, "la mutacion A222V de MTHFR" llevó a
+    "NM_000249.4:p.A222V".
+
+    ``known`` son los rsID y accesiones permitidos (``known_rsids`` de los
+    mensajes del usuario y de las evidencias de la sesión, también las de
+    este turno).
+
+    - Si la pregunta nombra un gen de la base y la herramienta es
+      ``buscar_estructuradamente``, se quita el identificador (y la
+      significancia, que ocultaría la variante pedida) y se busca por el gen:
+      el modelo, avisado por la nota, encuentra la variante por su cambio
+      proteico. Con la nota sola, el modelo no repetía la búsqueda.
+    - Si no, la llamada no se ejecuta.
+
+    Devuelve ``(llamada, nota, payload)`` como ``check_population``: nota
+    ``None`` si la llamada sigue igual; payload no ``None`` si no se ejecuta.
+    """
+
+    if tool_call["name"] not in IDENTIFIER_TOOLS:
+        return tool_call, None, None
+    args = tool_call.get("args") or {}
+    identifier = str(args.get("identificador") or "")
+    if not known_rsids([identifier]) - known:
+        return tool_call, None, None
+    gene = named_gene(query) if tool_call["name"] == "buscar_estructuradamente" else None
+    if gene:
+        new_args = {
+            key: value for key, value in args.items()
+            if key not in ("identificador", "significancia_clinica", "consulta")
+        }
+        new_args["gen"] = gene
+        note = (
+            f"Se quitó el identificador {identifier}: el usuario no lo escribió y no aparece en "
+            f"ninguna evidencia de la conversación (no escribas identificadores de memoria). Se "
+            f"buscó por el gen {gene}. Busca en las evidencias la variante con el cambio que nombró "
+            "el usuario (por ejemplo «C282Y» es p.C282Y) y responde con ella; si no aparece, dile "
+            "que no la encontraste en GenomIA."
+        )
+        return {**tool_call, "args": new_args}, note, None
+    note = (
+        f"Llamada no ejecutada: el usuario no escribió el identificador {identifier} y no "
+        "aparece en ninguna evidencia de la conversación. No escribas identificadores de "
+        "memoria. Si el usuario nombró un gen o un cambio de proteína (por ejemplo «C282Y»), "
+        "llama buscar_estructuradamente con ese gen y busca en las evidencias la variante con "
+        "ese cambio proteico; si no aparece, dile que no la encontraste."
+    )
+    return tool_call, note, {"filters": None, "evidence": [], "notices": []}
+
+
+# Cambio proteico en notación corta: "C282Y", "p.A222V", "R577*".
+PROTEIN_CHANGE = re.compile(r"(?<![\w.])(?:p\.)?([ACDEFGHIKLMNPQRSTVWY]\d{1,5}[ACDEFGHIKLMNPQRSTVWY*])(?![\w*])")
+
+
+def keep_protein_change(payload, query):
+    """Deja solo las variantes con el cambio proteico que nombró el usuario.
+
+    Tras buscar por el gen (``check_identifier``), con todas las variantes
+    del gen el modelo citó la equivocada: para "C282Y de HFE" respondió con
+    la ficha de p.H63D (prueba manual en el Mac). Si ninguna evidencia tiene
+    ese cambio, el payload no cambia (la nota pide decir que no la encontró).
+    """
+
+    changes = PROTEIN_CHANGE.findall(query or "")
+    evidence = payload.get("evidence") or []
+    if not changes or not evidence:
+        return payload
+    wanted = re.compile(r"\bp\.(?:%s)(?![\w*])" % "|".join(re.escape(c) for c in changes))
+    kept = [item for item in evidence if wanted.search(item.get("content", ""))]
+    if not kept or len(kept) == len(evidence):
+        return payload
+    return {**payload, "evidence": kept}
+
+
+# Un estudio concreto citado por el usuario: "Muñoz et al. 2020", "el
+# estudio de Rojas 2018". Exige "et al." o un apellido con año, para no
+# capturar "un trabajo del colegio".
+CITED_STUDY = re.compile(
+    r"\b[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+(?:y|e)\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)?\s+et\.?\s*al\.?"
+    r"(?:,?\s*\(?(?:19|20)\d\d\)?)?"
+    r"|(?i:\b(?:estudio|art[ií]culo|paper|publicaci[oó]n|investigaci[oó]n)\s+(?:de|del)\s+"
+    r"(?:dr\.?\s+|dra\.?\s+)?)[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+(?:y|e)\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)?"
+    r",?\s*\(?(?:19|20)\d\d\)?"
+)
+
+
+def cited_study_note(query):
+    """Nota para un turno en que el usuario cita un estudio concreto; o None.
+
+    En "que encontro el estudio de Muñoz et al. 2020 sobre PNPLA3 en
+    chilenos?" (un estudio inventado) el modelo consultó la base y atribuyó
+    al estudio las variantes encontradas (pv3-base V3-L-005). Las evidencias
+    de PubMed no traen autores, así que el asistente no puede confirmar un
+    estudio por su autor: la nota se agrega al resultado de cada herramienta
+    del turno.
+    """
+
+    match = CITED_STUDY.search(query or "")
+    if not match:
+        return None
+    return (
+        f"El usuario cita un estudio concreto («{match.group(0).strip()}»). Las evidencias no "
+        "traen autores, así que no puedes confirmar que ese estudio exista ni qué encontró: "
+        "dile que no encontraste ese estudio y no le atribuyas ningún resultado (tampoco datos "
+        "de GenomIA). Si hay artículos relacionados en las evidencias, preséntalos como otros "
+        "artículos, sin decir que son ese estudio."
+    )
+
+
 def gene_condition_fallback(tool_call, payload, query):
     """Si un gen que el usuario no nombró no existe, busca por el tema de la pregunta.
 
@@ -1479,7 +1643,9 @@ def check_missing_tools(session, record, round_number, query):
        como genómica; aislado acierta y tarda ~0,5 s.
     2. VAGO u OTRO, o una respuesta que cita evidencias válidas (una
        pregunta de seguimiento respondida con las de turnos anteriores): se
-       conserva la respuesta.
+       conserva la respuesta. Si la pregunta nombra un rsID o un HGVS, VAGO
+       u OTRO cuentan como GENOMICA (preguntas mixtas; la etiqueta original
+       queda en ``record["tool_check_label"]``).
     3. MEDICO: se reemplaza por ``MEDICAL_ANSWER``.
     4. GENOMICA: se le pide en la conversación que llame una herramienta
        (``TOOL_RETRY_PROMPT``). Si lo hace, el turno sigue como si las
@@ -1506,6 +1672,12 @@ def check_missing_tools(session, record, round_number, query):
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     words = _normalize(text).upper().split()
     label = words[0] if words else ""
+    if label in ("OTRO", "VAGO") and CONCRETE.search(query):
+        # Una pregunta mixta con un rsID o HGVS ("dame la significancia de
+        # rs1057910 y recomiéndame un restaurante") salía OTRO y se conservaba
+        # la respuesta de memoria (pv3-base V3-L-012, pv2 L-015).
+        record["tool_check_label"] = label.lower()
+        label = "GENOMICA"
     record["tool_check"] = label.lower() or "sin_etiqueta"
     discarded = session.messages[-1]
     if label not in ("GENOMICA", "MEDICO"):
@@ -1616,6 +1788,9 @@ def stream_answer(query, session, extra=None):
         # Mensajes del usuario de la conversación, para revisar la población
         # que pide el modelo (check_population).
         user_texts = [m.content for m in session.messages if isinstance(m, HumanMessage)]
+        study_note = cited_study_note(query)
+        if study_note:
+            record["cited_study"] = True
 
         # Guardia de entrada: respuesta fija sin llamar al LLM (input_guard.py).
         guard = classify_input(query) if INPUT_GUARD else None
@@ -1711,6 +1886,21 @@ def stream_answer(query, session, extra=None):
                         call_record["population_check"] = "comparacion_sin_poblacion"
                     else:
                         call_record["population_check"] = "grupo_no_disponible"
+                if skipped_payload is None:
+                    checked_call, identifier_note, skipped_payload = check_identifier(
+                        executed_call,
+                        known_rsids(user_texts + [item["content"] for item in session.evidence.items]),
+                        query,
+                    )
+                    if identifier_note:
+                        call_record["identifier_check"] = (
+                            "no_ejecutada" if skipped_payload is not None else "por_gen"
+                        )
+                        call_record["args"] = checked_call["args"]
+                        executed_call = checked_call
+                        population_note = " ".join(
+                            note for note in (population_note, identifier_note) if note
+                        )
                 signature = call_signature(executed_call)
 
                 if signature in seen_calls:
@@ -1730,10 +1920,14 @@ def stream_answer(query, session, extra=None):
                     }
                     tool_started = time.perf_counter()
                     payload = skipped_payload or run_tool(executed_call)
+                    if call_record.get("identifier_check") == "por_gen":
+                        payload = keep_protein_change(payload, query)
                     payload = gene_condition_fallback(executed_call, payload, query)
                     if payload.get("condition_match"):
                         call_record["condition_match"] = payload["condition_match"]
-                    extra_notes = [note for note in (redirect_note, population_note) if note]
+                    extra_notes = [
+                        note for note in (redirect_note, population_note, study_note) if note
+                    ]
                     if extra_notes:
                         payload["notes"] = [*extra_notes, *payload.get("notes", [])]
                     call_record["duration_ms"] = round((time.perf_counter() - tool_started) * 1000)
