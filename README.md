@@ -569,11 +569,35 @@ definición oficial que citar:
        memoria aunque ClinVar remite a ACMG/AMP; 0,33 → 0), H-03-T3 y E-006
        (generalizan los artículos de PubMed pese a `PUBMED_NOTE`), K-010
        ("la genética del alcohol se refiere a…") y M-02-T1 ("la intolerancia
-       a la lactosa está relacionada con rs4988235"). Supuesto (no se
-       repitió la corrida): parte de la subida es variación de la generación,
-       porque el texto cambia aun con el mismo contexto; la corrección de
+       a la lactosa está relacionada con rs4988235"). La corrección de
        frases explica a lo más ~1,6 puntos en pv2 (cota medida antes).
        Las 93 de v1 cumplen el criterio con más margen que `pv2-guardia`.
+     - **Repetición (2026-12-19, medido):** `pv2-memoria` se corrió dos veces
+       más con el mismo código, prompt, configuración y orden de preguntas
+       (`pv2-memoria-rep1-v100s-2026-12-19` y `-rep2-`, V100S, media 8,3 s,
+       igual que la original). Con `temperature=0` la generación es
+       **determinista**: 173 de 177 respuestas de rep1 y 174 de rep2 son
+       idénticas a la original, y todas las distintas (E-003, E-006, E-007,
+       H-03-T3) recibieron otros artículos de PubMed o los mismos en otro
+       orden. Se juzgaron 4 tareas nuevas; rep2 reutilizó todo.
+
+       | Corrida | 93 de v1: CR / CF / RA | 84 nuevas: CR / CF / RA | Total: CR / CF / RA / F1 |
+       |---|---|---|---|
+       | `pv2-memoria` | 100 / 96,3 / 100 % | 95,6 / 90,0 / 100 % | 98,0 / 93,3 / 100 / 100 % |
+       | `rep1` | 100 / 96,8 / 100 % | 95,6 / 90,0 / 100 % | 98,0 / 93,6 / 100 / 100 % |
+       | `rep2` | 100 / 96,7 / 100 % | 95,6 / 90,0 / 100 % | 98,0 / 93,5 / 100 / 100 % |
+
+       La variación entre corridas idénticas viene solo de PubMed: CF total
+       ±0,3 puntos, v1 ±0,5. Por eso las diferencias entre versiones (por
+       ejemplo +2,8 puntos de CF de `pv2-guardia` a `pv2-memoria`) no son
+       azar de la generación: vienen de los cambios, aunque un cambio en la
+       entrada (prompt, notas, salidas de herramientas) altera el texto de
+       forma difícil de prever, también en preguntas que no apuntaba a
+       mejorar. Las anotaciones anteriores de "variación de la generación"
+       en este documento eran ese efecto, no ruido aleatorio. No medido: la
+       variación del juez (se reutilizan juicios de tareas idénticas) y si
+       el texto cambia con otro orden de preguntas o con varias preguntas en
+       paralelo (la prueba de carga sí vio cambios en D-001).
 2. `evidence.py` convierte cada resultado en una evidencia numerada `[n]`
    (texto con campos etiquetados, cita y clave para deduplicar) y limita el
    texto que llega al LLM. Una variante multialélica se presenta como un solo
