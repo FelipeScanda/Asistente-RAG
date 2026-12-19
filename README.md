@@ -291,9 +291,10 @@ definición oficial que citar:
    | Total | `pv2-concepto` | 93,4 % | 89,4 % | 94,4 % | 92,3 % | 1,7 % |
 
    - Las 93 de `preguntas-v1` cumplen el criterio (RA y F1 100 %, CF ≥ ~93 %),
-     con poco margen. La bajada de CF (−1,3 puntos) es variación de la
-     generación: el cambio de prompt cambia el texto de 74 de esas 93
-     respuestas aunque 83 tengan el mismo contexto (por ejemplo E-002, mismo
+     con poco margen. La bajada de CF (−1,3 puntos) no viene del glosario
+     sino del cambio de prompt, que cambia el texto de 74 de esas 93
+     respuestas aunque 83 tengan el mismo contexto (no es azar: la
+     generación es determinista, ver "Configuración") (por ejemplo E-002, mismo
      contexto, CF 1 → 0,5; D-004, 0,56 → 1).
    - Mejoran por el glosario: VUS, ADN, alelo, homocigoto/heterocigoto,
      mutación sin sentido y farmacogenética se definen con NHGRI (CF 0 o
@@ -703,6 +704,30 @@ set -a; source .env; set +a
 Para el esquema y los datos de prueba de GenomIA, ver el repositorio
 `genomia-db-main` (`desing/GenomIA v01.5.sql` y `seeds/test_genetic_data.sql`).
 
+**Temperatura del modelo de chat: 0** (fija en `rag.py`, no configurable).
+El modelo elige siempre el token más probable (decodificación *greedy*):
+
+- Con la misma entrada y el mismo orden de preguntas, la respuesta es la
+  misma (medido: dos repeticiones de `pv2-memoria` dan 173 y 174 de 177
+  respuestas idénticas; las distintas recibieron otros artículos de PubMed).
+  Así una diferencia entre dos versiones del asistente se debe al cambio y no
+  al azar, y los juicios de tareas idénticas se pueden reutilizar.
+- Se elimina el azar como fuente de datos inventados (un número o un gen
+  poco probable sorteado a mitad de la respuesta). No elimina las respuestas
+  de memoria: esas son lo más probable para el modelo.
+- Riesgos: la decodificación greedy puede entrar en bucles de repetición
+  (K-004 llegó a 46.094 tokens), por eso existe `GENOMIA_MAX_ANSWER_TOKENS`;
+  una pregunta que sale mal sale mal siempre, así que repetir corridas no
+  mide la robustez (para eso, preguntas nuevas o reformuladas); y una
+  entrada apenas distinta puede dar un texto muy distinto.
+- No garantiza el mismo texto en producción: con otro orden de preguntas,
+  varias preguntas en paralelo u otra GPU pueden cambiar tokens casi
+  empatados (D-001 cambió en la prueba de carga, ver `docs/API.md`).
+
+Subir la temperatura obligaría a repetir cada evaluación varias veces para
+separar el efecto de un cambio del ruido; no hay medición que indique que
+mejore CF o RA.
+
 ## Datos de prueba (solo desarrollo local)
 
 > **No cargar en la base oficial.** Estos datos existen solo para probar el
@@ -769,6 +794,12 @@ python -m evaluation.report speed evaluation/runs/<base> evaluation/runs/<otra> 
   (`concept_search`: modelo de embeddings, umbral, margen y sha256 del
   glosario). Antes de la primera pregunta, `run_queries` calcula o carga los
   vectores del glosario para que ese tiempo no se sume a la latencia.
+- Repetir una corrida sin cambios no mide la variación del modelo (la
+  temperatura es 0, ver "Configuración"): solo cambian las respuestas cuyos
+  artículos de PubMed cambian (±0,3 puntos de CF total en `preguntas-v2`,
+  medido el 2026-12-19). Tampoco mide la variación del juez, porque los
+  juicios de tareas idénticas se reutilizan; para eso, `report sample` y
+  `report agreement`.
 
 ### Conjuntos de preguntas: preguntas-v1, preguntas-v2 y preguntas-dev
 

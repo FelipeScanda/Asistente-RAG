@@ -243,7 +243,11 @@ tiempo de pared del nivel (incluye herramientas y lectura del contexto).
   `cluster-v100s-2026-12-12` en sus 3 repeticiones; en total cambiaron 3, 5 y
   4 respuestas con el mismo contexto (1, 2 y 4 en paralelo). Se supone, sin
   verificar, que el resultado depende de lo que Ollama tiene guardado de la
-  pregunta anterior. Comparar textos no sirve, entonces, para elegir el
+  pregunta anterior. Es coherente con lo medido el 2026-12-19: repitiendo
+  las 177 preguntas de `preguntas-v2` en el **mismo orden**, de una en una,
+  las respuestas con el mismo contexto fueron idénticas (temperatura 0);
+  en la prueba de carga las preguntas anteriores eran otras. Comparar
+  textos no sirve, entonces, para elegir el
   nivel: si se adopta 2 o 4 en paralelo, hay que correr la evaluación de 93
   preguntas con esa configuración y juzgar las respuestas que cambien.
 

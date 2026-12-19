@@ -950,6 +950,10 @@ TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}
 LLM = ChatOllama(
     model=LLM_MODEL,
     base_url=OLLAMA_BASE_URL,
+    # Decodificación greedy: con la misma entrada y el mismo orden de
+    # preguntas, la respuesta es la misma (medido con dos repeticiones de
+    # pv2-memoria). Hace comparables las corridas de evaluación. Riesgo:
+    # bucles de repetición, que corta num_predict.
     temperature=0,
     reasoning=LLM_REASONING,
     num_ctx=OLLAMA_NUM_CTX,
