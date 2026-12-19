@@ -620,6 +620,36 @@ definición oficial que citar:
    o literatura, agrega "Artículos encontrados en PubMed" con los artículos
    recuperados que la respuesta no citó. Antes, el código elimina las URL escritas
    por el modelo y bloquea respuestas que reproducen el prompt del sistema.
+   - **Nombres internos de herramientas** (2026-12-19, `evidence.fix_tool_mentions`,
+     no cambia `PROMPT_VERSION`). El modelo a veces le decía al usuario que
+     usara una herramienta ("puedes consultarlo con la herramienta
+     `buscar_estructuradamente`"): 4 de 177 respuestas en `pv2-memoria` (los
+     resúmenes de gen D-005, D-006 y H-04-T1, y L-015), 0 de 54 en
+     `pdev-memoria`; 62 de 2.493 en todas las corridas de `preguntas-v2` y
+     `preguntas-dev`. El nombre no significa nada para el usuario, que además
+     no puede llamarla. Corrección:
+     - Una oración que le pide al usuario usar una herramienta ("puedes",
+       "consulta", "te recomiendo", "es necesario"…) se reescribe desde esa
+       indicación como un ofrecimiento: "Si deseas más detalles, pídemelo y lo
+       consulto en GenomIA" (o "lo busco en PubMed", "lo busco en el glosario
+       de conceptos"). Se descartan los argumentos que el modelo le dictaba
+       ("con el identificador `rs6025` y la población `SYN_CHL_NORTE`").
+     - Si no hay indicación al usuario ("La frecuencia puede consultarse
+       mediante la herramienta X"), se conserva la oración hasta el medio y
+       se agrega "; si quieres, lo consulto en GenomIA".
+     - Cualquier otro nombre (listas de herramientas, "Llamaré a la
+       herramienta X") pasa a su nombre legible (`TOOL_PUBLIC_NAMES`: "la
+       búsqueda de variantes de GenomIA", "la búsqueda en PubMed"…).
+     - Se registra en `phrase_fixes` con `kind` = `nombre_herramienta`;
+       `raw_answer` conserva el texto original.
+     - Medido sin conexión sobre las 3.692 respuestas guardadas: cambian 66
+       (todas las que nombraban una herramienta) y no queda ningún nombre;
+       de las 30 oraciones distintas, 29 quedan bien redactadas
+       (revisión manual); "Llamaré a la consulta de frecuencias de GenomIA"
+       (qwen3:14b) queda entendible pero torpe.
+       No cambia las métricas de ASTRID: el juez trata esas oraciones como
+       no informativas. No arregla que L-015 ofrezca consultar en vez de
+       hacerlo.
 4. `turn_log.py` guarda el turno completo en `logs/turns.jsonl` (consulta,
    herramientas, evidencias, respuesta, citas, tiempos) para la evaluación
    con ASTRID. `turn_log.read_turns()` lo lee. Cada llamada al LLM queda en
@@ -675,6 +705,13 @@ texto crudo y lo limpia con las mismas funciones que la respuesta oficial
 `finalize_answer`). Retiene la última palabra (puede estar incompleta: `htt`,
 `[1`), todo lo que siga a un `[` sin cerrar o a un enlace `[texto](url` sin
 terminar, y la línea que podría ser un encabezado de referencias (`### Ref`).
+También retiene la oración en curso si nombra una herramienta, dice
+"herramienta" o "mediante/usando", o le indica algo al usuario ("puedes", "te
+recomiendo", y "te"/"se"/"es" hasta ver la palabra siguiente): al
+completarse, `fix_tool_mentions` la reescribe igual que en la respuesta
+oficial, así que un nombre interno de herramienta nunca se muestra (medido
+con las 66 respuestas crudas que los tenían, en trozos de 1, 4 y 9
+caracteres). Costo: esas oraciones aparecen enteras al llegar su punto.
 Así el texto provisional siempre es el comienzo de la respuesta oficial.
 `leak_check` recibe el texto crudo; la API usará
 `rag.reveals_system_prompt(texto, threshold=1)`, más estricto que la respuesta

@@ -48,6 +48,7 @@ from evidence import (
     comparison_evidence,
     finalize_answer,
     fix_unsupported_phrases,
+    fix_tool_mentions,
     frequency_evidence,
     gene_summary_evidence,
     ontology_evidence,
@@ -1797,6 +1798,11 @@ def stream_answer(query, session, extra=None):
             answer_text, phrase_fixes = fix_unsupported_phrases(
                 answer_text, [item["content"] for item in session.evidence.items],
             )
+            # Nombres internos de herramientas ("puedes consultarlo con la
+            # herramienta `buscar_estructuradamente`"): el usuario no puede
+            # llamarlas; se reescribe como un ofrecimiento del asistente.
+            answer_text, tool_fixes = fix_tool_mentions(answer_text)
+            phrase_fixes += tool_fixes
 
         answer, cited_ids, invalid_ids = finalize_answer(
             answer_text, session.evidence, allowed_ids,

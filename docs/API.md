@@ -99,6 +99,12 @@ caso no llegan más `delta`: la respuesta fija llega en `done`.
 Salvo después de un `reset`, el texto provisional es el comienzo de `answer`. Le falta, como mucho,
 la última palabra, que el filtro retiene por si está incompleta, y las
 referencias, que llegan con `done`. Por eso, al reemplazarlo no se nota un salto.
+El filtro también retiene la oración en curso si nombra una herramienta interna o
+le indica algo al usuario ("puedes…"): esa oración aparece entera al terminar, ya
+reescrita ("pídemelo y lo consulto en GenomIA"), así que el nombre interno de una
+herramienta nunca se muestra. Excepción: las correcciones de frases de memoria
+(nombre completo de un gen, "un solo nucleótido") solo se aplican en `answer`; en
+esas respuestas el texto provisional puede diferir y `done` lo corrige.
 
 Una sesión típica de streaming:
 

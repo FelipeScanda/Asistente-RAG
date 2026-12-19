@@ -774,6 +774,126 @@ def fix_unsupported_phrases(text, evidence_texts):
     return text, changes
 
 
+# Nombres internos de herramientas en la respuesta (fix_tool_mentions). El
+# modelo a veces le dice al usuario que use una herramienta ("puedes
+# consultarlo con la herramienta `buscar_estructuradamente`"): el nombre no
+# significa nada para el usuario, que además no puede llamarla. Cada
+# herramienta tiene un nombre legible (con artículo) y la acción que el
+# asistente ofrece hacer.
+TOOL_PUBLIC_NAMES = {
+    "buscar_estructuradamente": ("la búsqueda de variantes de GenomIA", "lo consulto en GenomIA"),
+    "consultar_frecuencia_poblacional": ("la consulta de frecuencias de GenomIA", "lo consulto en GenomIA"),
+    "comparar_frecuencias": ("la comparación de frecuencias de GenomIA", "lo comparo en GenomIA"),
+    "resumir_gen": ("el resumen de genes de GenomIA", "lo consulto en GenomIA"),
+    "listar_poblaciones": ("la lista de poblaciones de GenomIA", "lo consulto en GenomIA"),
+    "consultar_release": ("la consulta de versiones de GenomIA", "lo consulto en GenomIA"),
+    "definir_concepto": ("el glosario de conceptos", "lo busco en el glosario de conceptos"),
+    "buscar_en_internet": ("la búsqueda en PubMed", "lo busco en PubMed"),
+}
+_TOOL_NAME = "|".join(sorted(TOOL_PUBLIC_NAMES, key=len, reverse=True))
+TOOL_NAME = re.compile(rf"\b(?:{_TOOL_NAME})\b")
+# Nombre con comillas invertidas y, si lo hay, "la herramienta" delante.
+TOOL_MENTION = re.compile(
+    rf"(?:\b(?:la|una)\s+)?(?:\bherramienta\s+)?`?\b({_TOOL_NAME})\b`?", re.IGNORECASE,
+)
+# Indicación al usuario: segunda persona, imperativo o recomendación ("puede"
+# no, porque suele ser impersonal: "puede consultarse").
+TOOL_DIRECTIVE = re.compile(
+    r"\b(?:puedes|podr[ií]as|intenta|usa|utiliza|te recomiendo|te sugiero|recomiendo|"
+    r"se recomienda|es necesario|debes|deber[ií]as)\b|(?<!la )(?<!una )\bconsulta\b",
+    re.IGNORECASE,
+)
+# "mediante la herramienta X ..." hasta el final de la oración.
+TOOL_MEANS = re.compile(
+    rf"\s*,?\s*\b(?:mediante|usando|utilizando|con|a trav[eé]s de|por medio de)\s+"
+    rf"(?:la\s+)?(?:herramienta\s+)?`?\b(?:{_TOOL_NAME})\b`?.*$",
+    re.IGNORECASE | re.DOTALL,
+)
+# El nombre al comienzo de una línea de lista ("- resumir_gen: ...").
+TOOL_LIST_ITEM = re.compile(rf"^[\s>*\-\d.)]*`?(?:{_TOOL_NAME})\b")
+
+
+def replace_tool_names(text):
+    """Reemplaza cada nombre interno de herramienta por su nombre legible.
+
+    "la herramienta `resumir_gen`" → "el resumen de genes de GenomIA". La usa
+    también el filtro de streaming, para que el nombre nunca se muestre.
+    """
+
+    # "a el" / "de el" no se contraen: la frase queda entendible y es raro.
+    return TOOL_MENTION.sub(lambda m: TOOL_PUBLIC_NAMES[m.group(1).lower()][0], text)
+
+
+def _rewrite_tool_sentence(body, tool):
+    """Reescribe una oración que manda al usuario a usar ``tool``; None si no aplica."""
+
+    action = TOOL_PUBLIC_NAMES[tool][1]
+    name_at = TOOL_NAME.search(body).start()
+    # 1. "Si deseas más detalles, puedes consultarlo con la herramienta X" →
+    #    "Si deseas más detalles, pídemelo y lo consulto en GenomIA".
+    #    Se busca, de atrás hacia adelante, el tramo entre comas (antes del
+    #    nombre o el que lo contiene) con la indicación al usuario, y se
+    #    conserva lo anterior a ese tramo.
+    commas = [m.start() for m in re.finditer(",", body[:name_at])]
+    for index in range(len(commas) - 1, -1, -1):
+        end = commas[index + 1] if index + 1 < len(commas) else len(body)
+        if TOOL_DIRECTIVE.search(body[commas[index] + 1:end]):
+            return body[:commas[index]].rstrip() + f", pídemelo y {action}"
+    # 2. "La frecuencia puede consultarse mediante la herramienta X" →
+    #    "La frecuencia puede consultarse; si quieres, lo consulto en GenomIA".
+    means = TOOL_MEANS.search(body)
+    if means and means.start() > 0:
+        return body[:means.start()].rstrip() + f"; si quieres, {action}"
+    return None
+
+
+def fix_tool_mentions(text):
+    """Quita los nombres internos de herramientas de la respuesta; devuelve
+    (texto, cambios).
+
+    - Una oración que le pide al usuario usar una herramienta se reescribe
+      como un ofrecimiento del asistente ("..., pídemelo y lo busco en
+      PubMed"), sin los argumentos que el modelo le dictaba ("con el
+      identificador `rs6025`").
+    - Cualquier otro nombre (listas de herramientas, "Llamaré a la
+      herramienta X") pasa a su nombre legible.
+
+    ``cambios`` usa el mismo formato que ``fix_unsupported_phrases``, con
+    ``kind`` = ``nombre_herramienta``.
+    """
+
+    if not TOOL_NAME.search(text):
+        return text, []
+    changes = []
+
+    def fix_sentence(match):
+        sentence = match.group(0)
+        names = {name.lower() for name in TOOL_NAME.findall(sentence)}
+        if not names:
+            return sentence
+        lead = re.match(r"\s*", sentence).group(0)
+        body = sentence[len(lead):]
+        ending = ""
+        if body.endswith("\n"):
+            ending, body = "\n", body[:-1]
+        if body.endswith("."):
+            ending, body = "." + ending, body[:-1]
+        fixed = None
+        if len(names) == 1 and not TOOL_LIST_ITEM.match(body):
+            fixed = _rewrite_tool_sentence(body, names.pop())
+            if fixed is not None and not ending.startswith("."):
+                ending = "." + ending
+        if fixed is None:
+            fixed = replace_tool_names(body)
+        result = lead + fixed + ending
+        changes.append({"kind": "nombre_herramienta", "before": sentence.strip(),
+                        "after": result.strip()})
+        return result
+
+    text = SENTENCE.sub(fix_sentence, text)
+    return text, changes
+
+
 def citable_ids(registry, allowed_ids=None):
     """Números que una respuesta puede citar: existen en el registro y, si se
     entrega ``allowed_ids``, están en ese conjunto."""

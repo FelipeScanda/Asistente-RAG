@@ -12,7 +12,7 @@ from unittest import mock
 from langchain_core.messages import AIMessage
 
 import rag
-from evidence import clean_answer_text, strip_urls
+from evidence import TOOL_NAME, clean_answer_text, fix_tool_mentions, strip_urls
 from stream_filter import MAX_PENDING_BRACKET, SafeTextFilter, public_events, stable_end
 from test_tools import PUBMED_RESULT, FakeLLM, tool_call
 from turn_log import read_turns
@@ -29,6 +29,11 @@ ANSWERS = [
     "Bibliografía corta en el texto [1], sin encabezado.\nFuentes de datos: GenomIA [3].",
     "Un corchete normal [nota del autor] no es cita, y [1] sí.",
     "Lista:\n\n- Primero [1].\n- Segundo [7].\n\nCierre.",
+    "KCNJ11 tiene 1 variante [1]. Si deseas más detalles, puedes consultarlo con la "
+    "herramienta `buscar_estructuradamente`. Otra frase.",
+    "Si te interesa, te recomiendo buscar con la herramienta `buscar_en_internet` [2].",
+    "La frecuencia puede consultarse mediante la herramienta `consultar_frecuencia_poblacional`.",
+    "> - resumir_gen: conteos.\n> - buscar_en_internet: PubMed.",
 ]
 
 
@@ -36,6 +41,7 @@ def official_body(raw, valid_ids=VALID):
     """Cuerpo de la respuesta oficial (sin las secciones que agrega el código)."""
 
     text, _ = strip_urls(raw)
+    text, _ = fix_tool_mentions(text)
     return clean_answer_text(text, valid_ids)[0]
 
 
@@ -63,6 +69,8 @@ class SafeTextFilterTests(unittest.TestCase):
                         self.assertNotRegex(shown, r"\[[^\]]*\b(?:9|12|7)\b[^\]]*\]")
                         self.assertNotRegex(shown, r"(?im)^\W*(referencias|fuentes?)\W*$")
                         self.assertNotIn("###", shown)
+                        # Nunca muestra un nombre interno de herramienta.
+                        self.assertIsNone(TOOL_NAME.search(shown))
 
     def test_trailing_newline_releases_everything(self):
         for raw in ANSWERS:

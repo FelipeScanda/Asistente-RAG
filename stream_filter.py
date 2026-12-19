@@ -17,7 +17,11 @@ de lo ya enviado. Se retiene:
 - desde el último ``[`` mientras no se cierre, o si al cerrarse puede seguir
   un enlace Markdown ``[texto](url)``;
 - la línea actual si podría ser el encabezado de una sección de referencias
-  (``### Ref``, ``**Fuentes``).
+  (``### Ref``, ``**Fuentes``);
+- la oración en curso si nombra una herramienta, dice "herramienta" o le
+  indica algo al usuario ("puedes", "te recomiendo"): al completarse,
+  ``fix_tool_mentions`` la reescribe igual que en la respuesta oficial, así
+  que el nombre interno nunca se muestra.
 
 El texto provisional es una vista previa: el evento ``done`` trae la
 respuesta oficial (con "Referencias") y el cliente debe reemplazar lo que
@@ -27,7 +31,9 @@ mostró por ella.
 import re
 from contextlib import closing
 
-from evidence import clean_answer_text, strip_urls
+from evidence import (
+    TOOL_DIRECTIVE, TOOL_NAME, clean_answer_text, fix_tool_mentions, strip_urls,
+)
 
 # Si un "[" no se cierra en esta cantidad de caracteres, no es una cita ni un
 # enlace: se deja de retener para no frenar el texto.
@@ -94,6 +100,38 @@ def _heading_line_start(raw, end):
     return line_start if _could_be_heading(line) else end
 
 
+SENTENCE_END = re.compile(r"\.(?!\d)|\n")
+# "herramienta" y los medios con que el modelo la nombra ("puede consultarse
+# mediante la herramienta X"; "con" no: es demasiado común).
+TOOL_HINT = re.compile(
+    r"herramient|\b(?:mediante|usando|utilizando|a trav[eé]s de|por medio de)\b",
+    re.IGNORECASE,
+)
+# Primera palabra de una indicación de dos ("te recomiendo", "se recomienda",
+# "es necesario"): se retiene hasta ver la siguiente.
+DIRECTIVE_START = re.compile(r"(?:^|\s)((?:te|se|es)\s+)\Z", re.IGNORECASE)
+
+
+def _tool_sentence_start(raw, end):
+    """Inicio de la oración en curso (la que ``end`` deja abierta) si nombra
+    una herramienta, dice "herramienta" o le indica algo al usuario
+    ("puedes", "te recomiendo"); si no, ``end``.
+
+    La indicación llega antes que el nombre ("puedes consultarlo con la
+    herramienta X"): retener desde ahí evita mostrar un comienzo que la
+    respuesta oficial reescribe.
+    """
+
+    start = 0
+    for match in SENTENCE_END.finditer(raw, 0, end):
+        start = match.end()
+    sentence = raw[start:]
+    if TOOL_NAME.search(sentence) or TOOL_HINT.search(sentence) or TOOL_DIRECTIVE.search(sentence):
+        return start
+    pending = DIRECTIVE_START.search(raw, 0, end)
+    return pending.start(1) if pending else end
+
+
 def stable_end(raw):
     """Posición hasta la que el texto crudo ya no puede cambiar de sentido."""
 
@@ -108,6 +146,7 @@ def stable_end(raw):
     # que el ciclo termina.
     while True:
         new_end = _heading_line_start(raw, end)
+        new_end = _tool_sentence_start(raw, new_end)
         bracket = _pending_bracket(raw, new_end)
         if bracket is not None:
             new_end = bracket
@@ -144,6 +183,7 @@ class SafeTextFilter:
             return ""
 
         prefix, _ = strip_urls(self.raw[:stable_end(self.raw)])
+        prefix, _ = fix_tool_mentions(prefix)
         clean, _, _ = clean_answer_text(prefix, self.valid_ids)
 
         # Solo se agrega texto al final. Si la limpieza cambió algo ya

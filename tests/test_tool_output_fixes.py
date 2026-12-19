@@ -258,3 +258,92 @@ class PhraseFixInTurnTests(unittest.TestCase):
         self.assertTrue(record["answer"].startswith("Es del gen LDLR [1]."))
         self.assertEqual(record["phrase_fixes"][0]["kind"], "nombre_gen")
         self.assertIn("Low Density", record["raw_answer"])
+
+
+class ToolMentionTests(unittest.TestCase):
+    """Nombres internos de herramientas en la respuesta (2026-12-19). Los
+    textos son respuestas reales de corridas de evaluación."""
+
+    def fix(self, text):
+        from evidence import fix_tool_mentions
+        return fix_tool_mentions(text)
+
+    def test_every_tool_has_a_public_name(self):
+        from evidence import TOOL_PUBLIC_NAMES
+        self.assertEqual(set(TOOL_PUBLIC_NAMES), {tool.name for tool in rag.TOOLS})
+
+    def test_user_directed_sentence_becomes_an_offer(self):
+        cases = {
+            # D-005 / D-006 / H-04-T1
+            "Si deseas información más detallada sobre alguna variante específica, puedes "
+            "consultarlo con la herramienta `buscar_estructuradamente`.":
+                "Si deseas información más detallada sobre alguna variante específica, "
+                "pídemelo y lo consulto en GenomIA.",
+            # dev L-015: los argumentos dictados al usuario también se van.
+            "Para obtener la frecuencia de rs1815739 en el norte de Chile, consulta la herramienta "
+            "`consultar_frecuencia_poblacional` con el identificador `rs1815739` y la población "
+            "`SYN_CHL_NORTE`.":
+                "Para obtener la frecuencia de rs1815739 en el norte de Chile, pídemelo y lo "
+                "consulto en GenomIA.",
+            # dev M-05-T1: la indicación está en un tramo anterior al del nombre.
+            "Para obtener información detallada sobre esta variante, como su ubicación, "
+            "es necesario consultar herramientas especializadas que manejen rsID, como "
+            "buscar_estructuradamente.":
+                "Para obtener información detallada sobre esta variante, como su ubicación, "
+                "pídemelo y lo consulto en GenomIA.",
+            # J-007
+            "Si te refieres a un concepto general, te recomiendo buscar en la literatura "
+            "científica con la herramienta `buscar_en_internet`.":
+                "Si te refieres a un concepto general, pídemelo y lo busco en PubMed.",
+        }
+        for before, after in cases.items():
+            with self.subTest(before=before[:40]):
+                text, changes = self.fix(before)
+                self.assertEqual(text, after)
+                self.assertEqual(changes[0]["kind"], "nombre_herramienta")
+
+    def test_impersonal_sentence_keeps_its_subject(self):
+        # L-015 de pv2-memoria
+        text, _ = self.fix("La frecuencia de rs1801282 en chilenos puede consultarse mediante la "
+                           "herramienta `consultar_frecuencia_poblacional`. Sin embargo, no puedo "
+                           "darte una receta.")
+        self.assertEqual(text, "La frecuencia de rs1801282 en chilenos puede consultarse; si "
+                               "quieres, lo consulto en GenomIA. Sin embargo, no puedo darte una receta.")
+
+    def test_other_mentions_get_the_public_name(self):
+        text, _ = self.fix("> - resumir_gen: conteos agregados de las variantes de un gen.\n"
+                           "Llamaré a la herramienta `consultar_frecuencia_poblacional` para obtenerla.\n"
+                           "Uso `buscar_en_internet` y `definir_concepto`.")
+        self.assertEqual(text, "> - el resumen de genes de GenomIA: conteos agregados de las variantes de un gen.\n"
+                               "Llamaré a la consulta de frecuencias de GenomIA para obtenerla.\n"
+                               "Uso la búsqueda en PubMed y el glosario de conceptos.")
+
+    def test_text_without_tool_names_is_unchanged(self):
+        text = "Puedes consultar la frecuencia en otra población [1]. La consulta tardó poco."
+        self.assertEqual(self.fix(text), (text, []))
+
+
+class ToolMentionInTurnTests(unittest.TestCase):
+
+    def test_turn_rewrites_tool_name_and_logs_it(self):
+        import os
+        import tempfile
+        from langchain_core.messages import AIMessage
+        from test_tools import FakeLLM
+
+        session = rag.Session()
+        session.evidence.add_all([{"key": "g:1", "content": "Resumen del gen KCNJ11 en GenomIA.",
+                                   "citation": "Base GenomIA", "source_type": "genomia"}])
+        raw = ("KCNJ11 tiene 1 variante [1]. Si deseas más detalles, puedes consultarlo con la "
+               "herramienta `buscar_estructuradamente`.")
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(rag, "TURN_LOG_PATH", os.path.join(directory, "t.jsonl")), \
+                mock.patch.object(rag, "TOOL_CHECK", False), \
+                mock.patch.object(rag, "LLM", FakeLLM()), \
+                mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(AIMessage(content=raw))):
+            record = rag.answer_question("¿y qué más hay de KCNJ11?", session)
+        self.assertTrue(record["answer"].startswith(
+            "KCNJ11 tiene 1 variante [1]. Si deseas más detalles, pídemelo y lo consulto en GenomIA."))
+        self.assertNotIn("buscar_estructuradamente", record["answer"])
+        self.assertEqual(record["phrase_fixes"][-1]["kind"], "nombre_herramienta")
+        self.assertEqual(record["raw_answer"], raw)
