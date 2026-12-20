@@ -123,6 +123,13 @@ def run_metadata(run_id, queries_path):
         "input_guard": config.INPUT_GUARD,
         "max_evidence_chars": config.MAX_EVIDENCE_CHARS,
         "max_turn_evidence_chars": config.MAX_TURN_EVIDENCE_CHARS,
+        "history_trim": {
+            "enabled": config.HISTORY_TRIM,
+            "chars_per_token": config.CHARS_PER_TOKEN,
+            "max_tokens": config.HISTORY_MAX_TOKENS,
+            "fixed_prompt_tokens": rag.FIXED_PROMPT_TOKENS,
+        },
+        "db_statement_timeout_ms": config.DB_STATEMENT_TIMEOUT_MS,
         "prompt_version": rag.PROMPT_VERSION,
         "tools": [tool.name for tool in rag.TOOLS],
         "concept_search": concept_search_settings(),

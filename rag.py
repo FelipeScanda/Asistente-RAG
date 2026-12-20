@@ -19,11 +19,15 @@ from langchain_core.messages import (
     message_chunk_to_message,
 )
 from langchain_core.tools import tool
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from langchain_ollama import ChatOllama
 
 from catalog import gene_summary, published_releases
 from config import (
+    CHARS_PER_TOKEN,
     EXTRACTION_MODEL,
+    HISTORY_MAX_TOKENS,
+    HISTORY_TRIM,
     LLM_MODEL,
     LLM_REASONING,
     MAX_EVIDENCE_CHARS,
@@ -77,6 +81,7 @@ from search_variant import (
 from concept_search import get_concept_index
 from condition_search import best_condition, similar_conditions_by_vector
 from input_guard import CONCRETE, classify_input, normalize as normalize_text
+from history import fixed_prompt_tokens, history_budget, trim_history, visible_evidence_ids
 from sequence_ontology import glossary_for
 from turn_log import append_turn
 from web_search import search_pubmed
@@ -963,6 +968,11 @@ LLM = ChatOllama(
     client_kwargs={"timeout": OLLAMA_TIMEOUT},
 )
 LLM_WITH_TOOLS = LLM.bind_tools(TOOLS)
+# Tokens estimados del prompt del sistema y los esquemas de herramientas: la
+# parte fija de cada llamada, para el presupuesto del historial (history.py).
+FIXED_PROMPT_TOKENS = fixed_prompt_tokens(
+    SYSTEM_PROMPT, [convert_to_openai_tool(selected) for selected in TOOLS],
+)
 
 
 @dataclass
@@ -978,6 +988,51 @@ class Session:
     # rsID de cada turno terminado (de la pregunta y de las evidencias de la
     # base), para los seguimientos en plural ("cuál de las dos").
     turn_variants: list = field(default_factory=list)
+    # Recorte del historial (history.py): si ya se recortó, las preguntas de
+    # los turnos quitados (check_population sigue aceptando una población que
+    # el usuario nombró en ellos) y desde entonces las citas de una respuesta
+    # sin herramientas se limitan a las evidencias que siguen en el historial.
+    history_trimmed: bool = False
+    dropped_user_texts: list = field(default_factory=list)
+
+
+def user_messages(session):
+    """Preguntas del usuario en la conversación, incluidas las recortadas."""
+
+    return session.dropped_user_texts + [
+        m.content for m in session.messages if isinstance(m, HumanMessage)
+    ]
+
+
+def visible_ids(session):
+    """Evidencias citables sin herramientas: todas, o tras un recorte las visibles."""
+
+    return visible_evidence_ids(session.messages) if session.history_trimmed else None
+
+
+def trim_session(session, query, record):
+    """Recorta el historial de la sesión antes de un turno nuevo (history.py).
+
+    Deja espacio en ``OLLAMA_NUM_CTX`` para el prompt fijo, la pregunta, los
+    resultados de herramientas de un turno y la respuesta más larga. El
+    recorte es permanente (también limita la memoria de la API) y queda en
+    ``record["history_trim"]``.
+    """
+
+    budget = HISTORY_MAX_TOKENS
+    if budget is None:
+        budget = history_budget(
+            OLLAMA_NUM_CTX, FIXED_PROMPT_TOKENS, MAX_ANSWER_TOKENS,
+            MAX_TURN_EVIDENCE_CHARS, query, CHARS_PER_TOKEN,
+        )
+    messages, report = trim_history(session.messages, int(budget), CHARS_PER_TOKEN)
+    if report is None:
+        return
+    session.messages[:] = messages
+    session.history_trimmed = True
+    session.dropped_user_texts.extend(report.pop("dropped_user_texts"))
+    record["history_trim"] = report
+    logger.info("Historial recortado: %s", report)
 
 
 def run_tool(tool_call):
@@ -1621,10 +1676,10 @@ def classify_message(query, previous=None):
     return f"Mensaje anterior del usuario: «{previous}»\nÚltimo mensaje: «{query}»"
 
 
-def cites_evidence(text, registry):
+def cites_evidence(text, registry, allowed_ids=None):
     """True si el texto cita al menos una evidencia válida del registro."""
 
-    _, cited, _ = clean_answer_text(text or "", citable_ids(registry))
+    _, cited, _ = clean_answer_text(text or "", citable_ids(registry, allowed_ids))
     return bool(cited)
 
 
@@ -1665,7 +1720,10 @@ def check_missing_tools(session, record, round_number, query):
     started = time.perf_counter()
     label_message = LLM.invoke([
         SystemMessage(content=TOOL_CHECK_PROMPT),
-        HumanMessage(content=classify_message(query, previous_user_message(session.messages))),
+        HumanMessage(content=classify_message(query, (
+            previous_user_message(session.messages)
+            or (session.dropped_user_texts[-1] if session.dropped_user_texts else None)
+        ))),
     ])
     _metrics(record, label_message, round_number, started, "tool_check")
     text = label_message.content if isinstance(label_message.content, str) else ""
@@ -1682,7 +1740,7 @@ def check_missing_tools(session, record, round_number, query):
     discarded = session.messages[-1]
     if label not in ("GENOMICA", "MEDICO"):
         return None
-    if cites_evidence(discarded.content, session.evidence):
+    if cites_evidence(discarded.content, session.evidence, visible_ids(session)):
         record["tool_check_kept"] = "cita_evidencias"
         return None
 
@@ -1740,8 +1798,12 @@ def stream_answer(query, session, extra=None):
     superan el límite reciben una respuesta sin ejecutarse, para que el
     historial siga siendo válido.
 
+    Antes del turno, si el historial estimado no deja espacio en el contexto
+    para un turno completo, se recorta (``trim_session``, ``history.py``).
+
     Si el LLM falla, el historial y las evidencias se restauran al estado
-    previo al turno, se registra el error y la excepción se propaga. Si quien
+    previo al turno (ya recortado), se registra el error y la excepción se
+    propaga. Si quien
     consume el generador lo cierra antes de ``done`` (cancelación), se
     restaura igual y el turno queda registrado con ``status`` "cancelled".
 
@@ -1750,7 +1812,6 @@ def stream_answer(query, session, extra=None):
     """
 
     started = time.perf_counter()
-    history_length = len(session.messages)
     evidence_checkpoint = session.evidence.checkpoint()
     session.evidence.start_turn()
 
@@ -1771,6 +1832,11 @@ def stream_answer(query, session, extra=None):
     }
     executed = 0
     seen_calls = set()
+    if HISTORY_TRIM:
+        # Antes de guardar el punto de restauración: si el turno falla, el
+        # historial queda recortado (lo quitado no se recupera).
+        trim_session(session, query, record)
+    history_length = len(session.messages)
 
     def restore(status, error=None):
         del session.messages[history_length:]
@@ -1787,7 +1853,7 @@ def stream_answer(query, session, extra=None):
         session.messages.append(HumanMessage(content=query))
         # Mensajes del usuario de la conversación, para revisar la población
         # que pide el modelo (check_population).
-        user_texts = [m.content for m in session.messages if isinstance(m, HumanMessage)]
+        user_texts = user_messages(session)
         study_note = cited_study_note(query)
         if study_note:
             record["cited_study"] = True
@@ -1806,7 +1872,9 @@ def stream_answer(query, session, extra=None):
 
             # Mismas reglas que finalize_answer: si el turno ya consultó
             # herramientas, solo valen las evidencias de este turno.
-            turn_ids = {item["id"] for item in record["evidence"]} if executed else None
+            turn_ids = (
+                {item["id"] for item in record["evidence"]} if executed else visible_ids(session)
+            )
             yield {
                 "type": "llm_start",
                 "round": round_number,
@@ -1961,6 +2029,9 @@ def stream_answer(query, session, extra=None):
                     content=content,
                     tool_call_id=tool_call["id"],
                     name=tool_call["name"],
+                    # No se envía al modelo; dice qué evidencias muestra este
+                    # mensaje (history.visible_evidence_ids, tras un recorte).
+                    artifact={"evidence_ids": call_record["evidence_ids"]},
                 ))
                 yield {
                     "type": "tool_end",
@@ -1973,9 +2044,12 @@ def stream_answer(query, session, extra=None):
         # Si en este turno se consultaron herramientas, solo valen las citas a
         # evidencias entregadas en este turno; así el modelo no puede respaldar
         # una afirmación nueva con un artículo de una pregunta anterior.
-        allowed_ids = (
+        turn_ids = (
             {item["id"] for item in record["evidence"]} if executed else None
         )
+        # Sin herramientas en el turno valen todas las evidencias de la
+        # conversación, salvo tras un recorte: solo las que siguen visibles.
+        allowed_ids = turn_ids if executed else visible_ids(session)
         raw_answer = assistant_message.content
         prompt_leak = reveals_system_prompt(raw_answer)
         if prompt_leak:
@@ -2000,13 +2074,18 @@ def stream_answer(query, session, extra=None):
 
         answer, cited_ids, invalid_ids = finalize_answer(
             answer_text, session.evidence, allowed_ids,
-            consulted_ids=allowed_ids if not prompt_leak else None,
+            consulted_ids=turn_ids if not prompt_leak else None,
             bibliography_ids=(
-                allowed_ids if asks_for_bibliography(query) and not prompt_leak else None
+                turn_ids if asks_for_bibliography(query) and not prompt_leak else None
             ),
         )
         if invalid_ids:
             logger.warning("Citas inválidas eliminadas: %s", invalid_ids)
+        # Citas válidas de esta respuesta en el historial (no se envían al
+        # modelo): tras un recorte siguen citables (history.visible_evidence_ids).
+        assistant_message.response_metadata = {
+            **(assistant_message.response_metadata or {}), "cited_ids": cited_ids,
+        }
 
         record.update({
             "status": "ok",

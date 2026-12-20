@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 from config import (
     DATABASE_URL,
     DB_CONNECT_TIMEOUT,
+    DB_STATEMENT_TIMEOUT_MS,
     EXTRACTION_MODEL,
     OLLAMA_BASE_URL,
     OLLAMA_NUM_CTX,
@@ -364,18 +365,35 @@ def published_frequency_condition(frequency_alias):
     )"""
 
 
+def connection_options(conninfo, statement_timeout_ms):
+    """Parámetro ``options`` de libpq con ``statement_timeout`` agregado.
+
+    Conserva las opciones que ya traiga la cadena de conexión (por ejemplo un
+    ``search_path``): pasar ``options`` a ``psycopg.connect`` reemplaza el de
+    la cadena, no lo combina.
+    """
+
+    existing = psycopg.conninfo.conninfo_to_dict(conninfo).get("options", "")
+    return f"{existing} -c statement_timeout={int(statement_timeout_ms)}".strip()
+
+
 def connect():
     """Abre una conexión de SOLO LECTURA a GenomIA, con filas como diccionarios.
 
     El asistente, la evaluación y el chequeo del clúster solo consultan: con
     ``read_only`` PostgreSQL rechaza cualquier INSERT, UPDATE, DELETE o DDL en
     esta conexión, aunque el usuario de la base tuviera permisos de escritura.
+
+    Cada consulta tiene un tiempo máximo (``GENOMIA_DB_STATEMENT_TIMEOUT_MS``):
+    si lo supera, PostgreSQL la cancela (``QueryCanceled``) y la herramienta
+    devuelve un error al LLM (``rag.run_tool``) en vez de dejarla corriendo.
     """
 
     conn = psycopg.connect(
         DATABASE_URL,
         row_factory=dict_row,
         connect_timeout=DB_CONNECT_TIMEOUT,
+        options=connection_options(DATABASE_URL, DB_STATEMENT_TIMEOUT_MS),
     )
     conn.read_only = True
     return conn

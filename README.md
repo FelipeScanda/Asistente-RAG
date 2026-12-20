@@ -747,6 +747,67 @@ definición oficial que citar:
    es lo que tardó el primer trozo de texto de esa llamada, y
    `answer_first_token_ms` (del turno) lo que tardó desde la pregunta el
    primer trozo de la respuesta final: la espera que el streaming reduce.
+5. **Recorte del historial** (`history.py`, 2026-12-19; no cambia
+   `PROMPT_VERSION`). `Session.messages` crecía sin límite con todos los
+   resultados de herramientas: en `pv3-base` una conversación llegó a 11.739
+   tokens en su tercer turno con `OLLAMA_NUM_CTX` = 16.384 (medido), así que
+   con 5 o 6 turnos se pasaría del contexto y Ollama descartaría algo que no
+   elegimos (no verificado qué). Antes de cada turno, `rag.trim_session`
+   estima el historial y lo recorta si no deja espacio para un turno
+   completo (técnicas de recortar y filtrar mensajes del cap. 4 de
+   *Learning LangChain*):
+   - **Presupuesto** (`history.history_budget`): `OLLAMA_NUM_CTX` − prompt
+     fijo (prompt del sistema + esquemas de herramientas, estimado 6.071
+     tokens; medido 5.476–5.504) − `GENOMIA_MAX_ANSWER_TOKENS` − 1,25 ×
+     `GENOMIA_MAX_TURN_EVIDENCE_CHARS` / 2,6 (resultados de herramientas de un
+     turno; crecimiento medido máximo 3.547 tokens) − la pregunta. Con los
+     valores por omisión: ~4.400 tokens de historial (~11.400 caracteres).
+     `GENOMIA_HISTORY_MAX_TOKENS` lo fija a mano.
+   - **Estimación por caracteres** (`GENOMIA_CHARS_PER_TOKEN` = 2,6): sin
+     tokenizador de qwen3 sin dependencias nuevas. Calibrada con 147 turnos
+     de seguimiento guardados: 2,96 caracteres por token de mediana, mínimo
+     2,68.
+   - **Dos pasos, siempre por turnos completos** (nunca separa una llamada a
+     herramienta de su resultado): primero quita a los turnos más antiguos el
+     intercambio con herramientas (deja la pregunta y la respuesta final);
+     si no alcanza, quita turnos enteros, del más antiguo al más reciente.
+     El recorte es permanente (también limita la memoria de las sesiones de
+     la API) y queda en `record["history_trim"]` (`tokens_before`,
+     `tokens_after`, `budget`, `stripped_turns`, `dropped_turns`).
+   - **Citas tras un recorte**: cada `ToolMessage` guarda en `artifact` los
+     números de evidencia que mostró, y cada respuesta final guarda en
+     `response_metadata["cited_ids"]` sus citas ya validadas (ninguno de los
+     dos se envía al modelo). Una respuesta sin herramientas solo puede citar
+     las evidencias que siguen a la vista: las de los resultados de
+     herramientas y las que citan las respuestas conservadas
+     (`history.visible_evidence_ids`); sin recorte, todas, como antes. La
+     segunda fuente se agregó tras la primera prueba real (abajo). Las preguntas de turnos quitados se conservan en
+     `Session.dropped_user_texts`: `check_population` sigue aceptando una
+     población que el usuario nombró ahí, y el clasificador de la
+     comprobación de herramientas recibe la pregunta anterior aunque se haya
+     quitado.
+   - **Efecto en la evaluación** (simulado con las corridas guardadas, no
+     corrido): no recorta ninguna pregunta de `pv2-seguridad` ni de
+     `pdev-seguridad`; en `pv3-base` recortaría solo V3-H-02-T3 (tercer
+     turno, historial estimado 4.801 > 4.400), aunque esa llamada real cabía
+     (11.739 tokens). Con `OLLAMA_NUM_CTX` = 24.576 no recortaría ninguna.
+     `GENOMIA_HISTORY_TRIM=0` lo desactiva, para comparar. `run.json`
+     registra la configuración (`history_trim`). Para probarlo,
+     `preguntas-dev` tiene una conversación de 8 turnos (DEV-M-06).
+   - **Medido en el Mac** (Ollama por omisión, contexto 16.384; no juzgado):
+     `pdev-recorte-mac-2026-12-19` y `pdev-recorte2-mac-2026-12-19` (con la
+     corrección de citas). El recorte se activó en T5, T7 y T8, siempre
+     quitando solo herramientas (en T8 a 4 turnos: historial estimado 6.814
+     → 3.400 tokens); ningún turno se quitó entero. El mayor prompt fue
+     10.570 tokens (T7). T1–T7 dieron respuestas idénticas en las dos
+     corridas. En la primera, T8 ("de qué gen era la primera variante")
+     respondió bien de entrada ("rs6025 corresponde al gen F5 [1]"), pero
+     [1] ya no estaba en un resultado visible: la comprobación de
+     herramientas la descartó, el reintento consultó frecuencias sin
+     necesidad y la respuesta final agregó de memoria "codifica la proteína
+     Factor V… coagulación". Con la corrección (citas de respuestas
+     conservadas), T8 conserva la respuesta correcta citando [1], sin
+     herramientas (31 s frente a 48 s).
 
 ### Eventos (`stream_answer`)
 
@@ -829,6 +890,17 @@ set -a; source .env; set +a
 
 Para el esquema y los datos de prueba de GenomIA, ver el repositorio
 `genomia-db-main` (`desing/GenomIA v01.5.sql` y `seeds/test_genetic_data.sql`).
+
+**Tiempo máximo por consulta SQL** (`GENOMIA_DB_STATEMENT_TIMEOUT_MS`,
+30.000 ms por omisión; 2026-12-19). `search_variant.connect()` abre todas las
+conexiones del asistente con `statement_timeout` (se agrega a las `options`
+que ya tenga `GENOMIA_DATABASE_URL`). Si una consulta lo supera, PostgreSQL
+la cancela (`QueryCanceled`) y la herramienta devuelve un error al LLM en
+vez de dejarla corriendo en la base oficial. En las corridas de 2026-12-18 y
+2026-12-19, la herramienta de base más lenta tardó menos de 5 s (con
+LangExtract). `scripts/check_cluster.py` informa el valor aplicado. Si con
+los datos oficiales alguna consulta legítima tarda más, subir la variable en
+vez de quitarla.
 
 **Temperatura del modelo de chat: 0** (fija en `rag.py`, no configurable).
 El modelo elige siempre el token más probable (decodificación *greedy*):
@@ -940,7 +1012,7 @@ locales:
 | `preguntas-v1` | `evaluation/queries.jsonl` | plantillas + `manual_queries.json` | 93 (A–H) | evaluación hasta el prompt `16072cd5a706` |
 | `preguntas-v2` | `evaluation/preguntas_v2.jsonl` | las 93 de `preguntas-v1` + `preguntas_v2_manual.json` | 177 (A–M) | evaluación desde el prompt `06b64b10cb4e` |
 | `preguntas-v3` | `evaluation/preguntas_v3.jsonl` | `preguntas_v3_manual.json` | 102 (A–M) | verificación a ciegas (2026-12-19) |
-| `preguntas-dev` | `evaluation/preguntas_dev.jsonl` | `preguntas_dev_manual.json` | 58 (I–M; 54 hasta el 2026-12-19) | **solo** para desarrollar el prompt |
+| `preguntas-dev` | `evaluation/preguntas_dev.jsonl` | `preguntas_dev_manual.json` | 66 (I–M; 54 hasta el 2026-12-19, luego 58 y 66 con DEV-M-06) | **solo** para desarrollar el prompt |
 
 Los conjuntos se llaman `preguntas-...` para no confundirlos con los nombres
 de las corridas: `v2-2026-12-02` y `v3-2026-12-02` son la segunda y la

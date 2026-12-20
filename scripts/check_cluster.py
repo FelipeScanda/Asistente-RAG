@@ -157,6 +157,12 @@ def check_database(report, test_database=False):
         else:
             report.fail("La conexión del asistente NO es de solo lectura.")
 
+        timeout = conn.execute("SHOW statement_timeout").fetchone()["statement_timeout"]
+        if timeout in ("0", "0ms"):
+            report.fail("Las consultas del asistente no tienen tiempo máximo (statement_timeout).")
+        else:
+            report.ok(f"Tiempo máximo por consulta: {timeout}.")
+
         writable = [
             row["table_name"] for row in conn.execute(
                 "SELECT table_name FROM unnest(%s::text[]) AS t(table_name) "

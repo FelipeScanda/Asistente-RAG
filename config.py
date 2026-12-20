@@ -69,6 +69,12 @@ LLM_REASONING = _get_reasoning("GENOMIA_LLM_REASONING", "false")
 #   "dbname=genomia host=/ruta/al/socket port=5433" (clúster)
 DATABASE_URL = os.getenv("GENOMIA_DATABASE_URL", "dbname=genomia host=/tmp")
 DB_CONNECT_TIMEOUT = int(_get_float("GENOMIA_DB_CONNECT_TIMEOUT", 10))
+# Tiempo máximo de cada consulta SQL (statement_timeout de PostgreSQL, en
+# milisegundos). Sin él, una consulta pesada podía quedar corriendo en la base
+# oficial sin límite (el libro Learning LangChain, cap. 3, lo recomienda junto
+# con las credenciales de solo lectura). En las corridas de 2026-12-18/19 la
+# herramienta de base más lenta tardó < 5 s incluyendo LangExtract.
+DB_STATEMENT_TIMEOUT_MS = int(_get_float("GENOMIA_DB_STATEMENT_TIMEOUT_MS", 30000))
 
 
 def _get_int(name, default):
@@ -99,6 +105,18 @@ INPUT_GUARD = os.getenv("GENOMIA_INPUT_GUARD", "1").strip().lower() not in ("0",
 # que se entregan al LLM en una misma pregunta.
 MAX_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_EVIDENCE_CHARS", 2000)
 MAX_TURN_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_TURN_EVIDENCE_CHARS", 8000)
+
+# Recorte del historial (history.py): antes de cada turno, si el historial
+# estimado no deja espacio en OLLAMA_NUM_CTX para un turno completo, se quitan
+# primero las herramientas de los turnos más antiguos y luego turnos enteros.
+# "0" lo desactiva, para comparar.
+HISTORY_TRIM = os.getenv("GENOMIA_HISTORY_TRIM", "1").strip().lower() not in ("0", "false", "no")
+# Caracteres por token para estimar el historial (medido: mediana 2,96,
+# mínimo 2,68; ver history.py). Más bajo = estimación más conservadora.
+CHARS_PER_TOKEN = _get_float("GENOMIA_CHARS_PER_TOKEN", 2.6)
+# Tokens máximos del historial. Sin definir se calcula desde OLLAMA_NUM_CTX
+# (history.history_budget): con 16.384 son ~4.400 tokens.
+HISTORY_MAX_TOKENS = _get_float("GENOMIA_HISTORY_MAX_TOKENS", None)
 
 # Registro de turnos para evaluación (ASTRID). Vacío desactiva el registro.
 TURN_LOG_PATH = os.getenv("GENOMIA_TURN_LOG_PATH", "logs/turns.jsonl")
