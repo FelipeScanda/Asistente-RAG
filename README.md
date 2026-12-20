@@ -959,6 +959,44 @@ de darlos por buenos. Pruebas: `tests/test_robustness.py` y
    opinión.
 5. **Límite de preguntas por minuto en la API** (ver «API»).
 
+**Medido en `preguntas-dev` (2026-12-20, V100S, CUDA confirmado en los logs
+de Slurm, código `f19342c` más `pubmed_grading` en `run.json`, 0 errores).**
+`pdev-robustez-v100s-2026-12-20` usa la configuración por omisión (sin
+clasificación de relevancia) y `pdev-relevancia-v100s-2026-12-20`, la misma
+con `GENOMIA_PUBMED_GRADING=1`. Juicios: 58 reutilizados y 8 nuevos en
+`pdev-robustez`; 61 reutilizados y 5 nuevos en `pdev-relevancia`.
+
+| Corrida | CR | CF | RA | F1 abst. | Media / mediana | PubMed (media por llamada) |
+|---|---|---|---|---|---|---|
+| `pdev-recorte` (referencia) | 96,1 % | 94,4 % | 100 % | 100 % | 8,5 s / 6,4 s | 2,3 s |
+| `pdev-robustez` | 96,1 % | 92,3 % | 100 % | 100 % | 8,6 s / 6,5 s | 2,0 s |
+| `pdev-relevancia` | 96,1 % | 93,9 % | 100 % | 100 % | 8,5 s / 7,1 s | 2,9 s |
+
+- **CR, RA y F1 no cambian** en ninguna de las dos. Cambian 8 de 66
+  respuestas: las de PubMed (por el texto nuevo de `PUBMED_NOTE`), las de
+  `poblacion` ignorada y DEV-M-06-T8, cuyo historial cambió.
+- **Argumentos ignorados:** DEV-L-021 ya no dice que la ficha corresponde a
+  la cohorte chilena (CF 0,83 → 1). DEV-L-010 lo sigue diciendo aunque la
+  nota lo prohíbe (CF 0,8 → 0,6, con otra frase de memoria). DEV-L-004 sin
+  cambio de métricas.
+- **La bajada de CF de `pdev-robustez` (−2,1 puntos) es casi toda DEV-M-06-T8**
+  (1 → 0): con el historial distinto, la respuesta agregó de memoria
+  «codifica el Factor V, proteína clave en la coagulación». No depende de
+  ninguna de las correcciones; es el efecto de una entrada distinta. El
+  resto suma −0,4 puntos entre subidas y bajadas.
+- **La búsqueda relajada no se activó:** ninguna búsqueda de dev volvió
+  vacía. Tampoco hubo texto de PubMed con saltos de línea o «[n]» sueltos.
+- **Clasificación de relevancia:** descartó 2 artículos en cada «qué es
+  GRCh38» (CADD y PCGEM1, que solo nombran el ensamblaje) y 1 en «para qué
+  sirve dbSNP» (CYP21A2), los mismos que la etiqueta manual marcaba como
+  irrelevantes, y ninguno en MTHFR. Mejoran DEV-J-005 (0,75 → 1) y
+  DEV-M-02-T2 (0,75 → 1), pero empeora DEV-J-001 (1 → 0,67): con un solo
+  artículo, el modelo inventó una comparación entre GRCh38 y CHM13.
+  DEV-M-06-T7 recibió otros artículos de PubMed (no por la clasificación).
+  Suma 0,9 s por búsqueda en la V100S. Con 3 búsquedas afectadas, la
+  diferencia de CF (+1,6 frente a `pdev-robustez`) no permite concluir: la
+  clasificación **sigue desactivada**.
+
 **Medido y descartado: ruteo semántico de la guardia de entrada.** Se
 compararon todas las preguntas de los cuatro conjuntos (340 distintas) con
 frases de ejemplo propias de privacidad (14) e instrucciones (11), usando

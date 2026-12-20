@@ -121,6 +121,7 @@ def run_metadata(run_id, queries_path):
         "max_answer_tokens": config.MAX_ANSWER_TOKENS,
         "tool_check": config.TOOL_CHECK,
         "input_guard": config.INPUT_GUARD,
+        "pubmed_grading": config.PUBMED_GRADING,
         "max_evidence_chars": config.MAX_EVIDENCE_CHARS,
         "max_turn_evidence_chars": config.MAX_TURN_EVIDENCE_CHARS,
         "history_trim": {
