@@ -986,6 +986,98 @@ def fix_note_copies(text):
     return text, changes
 
 
+# Afirmaciones sobre la cohorte chilena sin datos de población
+# (fix_population_claims). Cuando el usuario pregunta "en chilenos", el modelo
+# suele pasar `poblacion` a una herramienta que no la tiene (la llamada se
+# ejecuta sin ella y con una nota) y aun así escribe "en la cohorte chilena
+# sintética, se encontraron…" o "rs671 … se encuentra en la cohorte chilena"
+# (K-004, DEV-L-010, DEV-L-004, V3-L-005). Si ninguna evidencia citable trae
+# datos de una población chilena, esa frase no tiene respaldo: se quita y se
+# agrega POPULATION_CLAIM_NOTE.
+_POPULATION = (
+    r"(?:cohorte|poblaci[oó]n)\s+(?:[«\"“]?Cohorte\s+)?chilena(?:\s+sint[eé]tica)?"
+    r"(?:\s*-\s*\w+|\s+del?\s+(?:norte|sur|centro))?[»\"”]?"
+    r"(?:\s*[\(\[]\**SYN_CHL\w*\**[\)\]])?"
+)
+POPULATION_PHRASE = re.compile(_POPULATION, re.IGNORECASE)
+# "En la cohorte chilena sintética, se encontraron…" → "Se encontraron…".
+_POPULATION_LEAD = re.compile(
+    rf"^(\s*[*_\-#>]*\s*)(?:En|Para)\s+la\s+{_POPULATION}\s*,\s*(\w)", re.IGNORECASE,
+)
+# "…y se encuentra en la cohorte chilena sintética" / "…, que está presente en…".
+_POPULATION_FOUND = re.compile(
+    rf",?\s+(?:y|que)\s+(?:se\s+encuentra|est[aá]\s+presente)\s+en\s+la\s+{_POPULATION}",
+    re.IGNORECASE,
+)
+_POPULATION_INNER = re.compile(rf"\s+(?:en|de)\s+la\s+{_POPULATION}", re.IGNORECASE)
+# Se conservan las negaciones ("no tiene datos en la cohorte chilena") y los
+# ofrecimientos o preguntas sobre frecuencias ("¿quieres que consulte su
+# frecuencia en la cohorte chilena?"): no afirman nada de la población.
+_POPULATION_KEEP = re.compile(
+    r"\?|frecuenc|consult|\bno\b|\bni\b|ning[uú]n|\bsin\b(?!\s+embargo)|"
+    r"\b(?:puedo|p[ií]deme|pedirme|si\s+quieres|si\s+deseas|te\s+gustar[ií]a)\b",
+    re.IGNORECASE,
+)
+# Pregunta que nombra a Chile o una cohorte: el filtro de streaming retiene
+# cada oración entera cuando además no hay datos de población.
+CHILE_MENTION = re.compile(r"chile|chilen|SYN_CHL|cohorte", re.IGNORECASE)
+POPULATION_CLAIM_NOTE = (
+    "Ojo: estos resultados no se filtraron por población, así que no dicen nada "
+    "específico de la cohorte chilena; si quieres, consulto sus frecuencias en ella."
+)
+
+
+def has_population_data(registry, allowed_ids=None):
+    """True si alguna evidencia citable menciona una población chilena."""
+
+    return any(
+        "SYN_CHL" in item["content"] or "chilena" in item["content"]
+        for item in (registry.get(number) for number in citable_ids(registry, allowed_ids))
+        if item is not None
+    )
+
+
+def fix_population_claims(text):
+    """Quita "en la cohorte chilena…" de las afirmaciones; devuelve (texto, cambios).
+
+    Solo se llama cuando ninguna evidencia citable trae datos de una
+    población chilena (``has_population_data``). No toca negaciones,
+    preguntas ni ofrecimientos. ``cambios`` usa el formato de
+    ``fix_unsupported_phrases``, con ``kind`` = ``poblacion_sin_datos``.
+    """
+
+    if not POPULATION_PHRASE.search(text):
+        return text, []
+    changes = []
+
+    def fix_sentence(match):
+        sentence = match.group(0)
+        if not POPULATION_PHRASE.search(sentence) or _POPULATION_KEEP.search(sentence):
+            return sentence
+        fixed = _POPULATION_LEAD.sub(
+            lambda lead: lead.group(1) + lead.group(2).upper(), sentence, count=1,
+        )
+        fixed = _POPULATION_INNER.sub("", _POPULATION_FOUND.sub("", fixed))
+        if fixed != sentence:
+            changes.append({"kind": "poblacion_sin_datos", "before": sentence.strip(),
+                            "after": fixed.strip()})
+        return fixed
+
+    text = SENTENCE.sub(fix_sentence, text)
+    return text, changes
+
+
+def add_before_references(text, note):
+    """Agrega ``note`` como último párrafo, antes de una sección de
+    referencias escrita por el modelo (que ``clean_answer_text`` corta)."""
+
+    heading = REFERENCES_HEADING.search(text)
+    if heading is None:
+        return text.rstrip() + "\n\n" + note
+    return (text[:heading.start()].rstrip() + "\n\n" + note + "\n\n"
+            + text[heading.start():].lstrip())
+
+
 def citable_ids(registry, allowed_ids=None):
     """Números que una respuesta puede citar: existen en el registro y, si se
     entrega ``allowed_ids``, están en ese conjunto."""

@@ -668,6 +668,27 @@ definición oficial que citar:
      (las 7 preguntas de arriba en varias corridas), ninguna otra, y no
      queda ninguna copia. No cambia ASTRID (el juez las trata como no
      informativas).
+   - **"En la cohorte chilena" sin datos de población** (2026-12-20,
+     `evidence.fix_population_claims`, no cambia `PROMPT_VERSION`). Cuando el
+     usuario pregunta "en chilenos", el modelo suele pasar `poblacion` a una
+     herramienta que no la tiene (se ignora con una nota) y aun así escribe
+     "En la cohorte chilena sintética, se encontraron…" (K-004) o "rs671 …
+     se encuentra en la cohorte chilena sintética" (DEV-L-010; también
+     DEV-L-004 y V3-L-005). Si ninguna evidencia citable menciona una
+     población chilena (`has_population_data`), se quita esa frase de las
+     afirmaciones ("En/Para la cohorte chilena…, X" → "X"; "y/que se
+     encuentra en la cohorte chilena…" y "en/de la cohorte chilena…" se
+     borran) y se agrega como último párrafo `POPULATION_CLAIM_NOTE` ("Ojo:
+     estos resultados no se filtraron por población…; si quieres, consulto
+     sus frecuencias en ella"). No se tocan las negaciones ("no tiene datos
+     en la cohorte chilena"), las preguntas ni las oraciones sobre
+     frecuencias u ofrecimientos. Se registra en `phrase_fixes` con `kind` =
+     `poblacion_sin_datos`. Medido sin conexión sobre las 4.437 respuestas
+     guardadas: cambian 44, todas afirmaciones sin datos chilenos en el
+     contexto (K-004, DEV-L-004, DEV-L-010, DEV-L-015, DEV-L-021, V3-L-005,
+     L-006, M-02-T3); en L-006 solo quita la población de la frase que
+     repite la pregunta. No medido con el juez: la frase quitada era falsa
+     en K-004 y DEV-L-010 (estimado en `pv2-robustez`: solo cambia K-004, CF total +0,06 puntos).
      - Al comienzo de una oración conserva la mayúscula ("La herramienta X
        no…" → "La consulta de frecuencias de GenomIA no…"; antes quedaba en
        minúscula, V3-H-02-T2).
@@ -900,6 +921,12 @@ describe", "son datos agregados", `NOTE_OPENING`) o trae una instrucción
 dirigida al modelo: al completarse, `fix_note_copies` la recorta igual que en
 la respuesta oficial (medido con las 24 respuestas que las copiaban, en
 trozos de 7 caracteres).
+Si ninguna evidencia trae datos de una población chilena, el filtro aplica
+también `fix_population_claims`; y si además la pregunta nombra a Chile o una
+cohorte (`population_check` = "hold" en `llm_start`), retiene cada oración
+hasta su punto, porque "en la cohorte chilena" llega a mitad de la oración
+(306 de 4.437 respuestas guardadas estarían en ese modo; las 44 que cambian
+se transmiten sin mostrar la frase, medido en trozos de 7 caracteres).
 Así el texto provisional siempre es el comienzo de la respuesta oficial.
 `leak_check` recibe el texto crudo; la API usará
 `rag.reveals_system_prompt(texto, threshold=1)`, más estricto que la respuesta

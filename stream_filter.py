@@ -25,7 +25,11 @@ de lo ya enviado. Se retiene:
 - la oración en curso si empieza como una nota interna ("la base no
   describe", "son datos agregados") o trae una instrucción dirigida al
   modelo: al completarse, ``fix_note_copies`` la recorta igual que en la
-  respuesta oficial.
+  respuesta oficial;
+- si ninguna evidencia trae datos de una población chilena y la pregunta
+  nombra a Chile (``population_check`` = "hold"), toda oración en curso:
+  "en la cohorte chilena" llega a mitad de la oración y
+  ``fix_population_claims`` la quita.
 
 El texto provisional es una vista previa: el evento ``done`` trae la
 respuesta oficial (con "Referencias") y el cliente debe reemplazar lo que
@@ -37,7 +41,7 @@ from contextlib import closing
 
 from evidence import (
     NOTE_DIRECTIVE, NOTE_OPENING, TOOL_DIRECTIVE, TOOL_NAME, clean_answer_text,
-    fix_note_copies, fix_tool_mentions, strip_urls,
+    fix_note_copies, fix_population_claims, fix_tool_mentions, strip_urls,
 )
 
 # Si un "[" no se cierra en esta cantidad de caracteres, no es una cita ni un
@@ -139,8 +143,20 @@ def _tool_sentence_start(raw, end):
     return pending.start(1) if pending else end
 
 
-def stable_end(raw):
-    """Posición hasta la que el texto crudo ya no puede cambiar de sentido."""
+def _sentence_start(raw, end):
+    """Inicio de la oración que ``end`` deja abierta."""
+
+    start = 0
+    for match in SENTENCE_END.finditer(raw, 0, end):
+        start = match.end()
+    return min(start, end)
+
+
+def stable_end(raw, hold_sentence=False):
+    """Posición hasta la que el texto crudo ya no puede cambiar de sentido.
+
+    Con ``hold_sentence`` se retiene siempre la oración en curso.
+    """
 
     # Última palabra: puede estar incompleta. (\Z y no $: en Python, $ también
     # coincide antes de un salto de línea final.)
@@ -154,6 +170,8 @@ def stable_end(raw):
     while True:
         new_end = _heading_line_start(raw, end)
         new_end = _tool_sentence_start(raw, new_end)
+        if hold_sentence:
+            new_end = _sentence_start(raw, new_end)
         bracket = _pending_bracket(raw, new_end)
         if bracket is not None:
             new_end = bracket
@@ -171,9 +189,12 @@ class SafeTextFilter:
     sistema; en ese caso el filtro se bloquea y no envía nada más.
     """
 
-    def __init__(self, citable_ids, leak_check=None):
+    def __init__(self, citable_ids, leak_check=None, population_check=None):
         self.valid_ids = set(citable_ids)
         self.leak_check = leak_check
+        # None: hay datos de población; "fix": se aplica fix_population_claims;
+        # "hold": además se retiene cada oración hasta completarse.
+        self.population_check = population_check
         self.raw = ""
         self.shown = ""
         self.blocked = False
@@ -189,9 +210,12 @@ class SafeTextFilter:
             self.blocked = True
             return ""
 
-        prefix, _ = strip_urls(self.raw[:stable_end(self.raw)])
+        end = stable_end(self.raw, hold_sentence=self.population_check == "hold")
+        prefix, _ = strip_urls(self.raw[:end])
         prefix, _ = fix_tool_mentions(prefix)
         prefix, _ = fix_note_copies(prefix)
+        if self.population_check:
+            prefix, _ = fix_population_claims(prefix)
         clean, _, _ = clean_answer_text(prefix, self.valid_ids)
 
         # Solo se agrega texto al final. Si la limpieza cambió algo ya
@@ -224,7 +248,9 @@ def public_events(events, leak_check=None):
             kind = event["type"]
 
             if kind == "llm_start":
-                text_filter = SafeTextFilter(event["citable_ids"], leak_check)
+                text_filter = SafeTextFilter(
+                    event["citable_ids"], leak_check, event.get("population_check"),
+                )
 
             elif kind == "llm_delta":
                 was_blocked = text_filter.blocked

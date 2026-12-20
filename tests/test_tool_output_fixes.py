@@ -405,3 +405,72 @@ class NoteCopyTests(unittest.TestCase):
         self.assertNotIn("nómbralos", record["answer"])
         self.assertEqual(record["phrase_fixes"][-1]["kind"], "nota_interna")
         self.assertEqual(record["raw_answer"], raw)
+
+
+class PopulationClaimTests(unittest.TestCase):
+    """``fix_population_claims``: "en la cohorte chilena" sin datos de población."""
+
+    def fix(self, text):
+        from evidence import fix_population_claims
+        return fix_population_claims(text)
+
+    def test_leading_phrase_is_removed(self):
+        # K-004 de pv2-robustez.
+        fixed, changes = self.fix("En la cohorte chilena sintética, se encontraron varias "
+                                  "variantes relacionadas con diabetes [1].")
+        self.assertEqual(fixed, "Se encontraron varias variantes relacionadas con diabetes [1].")
+        self.assertEqual(changes[0]["kind"], "poblacion_sin_datos")
+
+    def test_found_in_cohort_is_removed(self):
+        # DEV-L-010 y V3-L-005.
+        fixed, _ = self.fix("La variante **rs671** está asociada al gen **ALDH2** y se encuentra "
+                            "en la población chilena sintética (SYN_CHL). Otra [2].")
+        self.assertEqual(fixed, "La variante **rs671** está asociada al gen **ALDH2**. Otra [2].")
+        fixed, _ = self.fix("PNPLA3 (rs738409), que se encuentra en la cohorte chilena sintética [1].")
+        self.assertEqual(fixed, "PNPLA3 (rs738409) [1].")
+
+    def test_inner_phrase_is_removed(self):
+        fixed, _ = self.fix("Sin embargo, rs7903146 se asoció con diabetes tipo 2 en la cohorte "
+                            "chilena sintética [1].")
+        self.assertEqual(fixed, "Sin embargo, rs7903146 se asoció con diabetes tipo 2 [1].")
+
+    def test_negations_offers_and_frequencies_are_kept(self):
+        text = ("La variante no tiene datos en la población Cohorte chilena sintética - Norte. "
+                "¿Quieres que consulte su frecuencia en la cohorte chilena? "
+                "Si deseas, puedo buscar en la cohorte chilena. "
+                "Las frecuencias SYN_CHL son sintéticas y no representan a la población chilena.")
+        self.assertEqual(self.fix(text), (text, []))
+
+    def test_population_data_and_note_position(self):
+        from evidence import EvidenceRegistry, add_before_references, has_population_data
+        registry = EvidenceRegistry(10000, 10000)
+        registry.add_all([{"key": "v:1", "content": "Variante rs671 en ALDH2.",
+                           "citation": "GenomIA", "source_type": "genomia_variant"}])
+        self.assertFalse(has_population_data(registry))
+        registry.add_all([{"key": "f:1", "content": "Frecuencia en SYN_CHL (Cohorte chilena).",
+                           "citation": "GenomIA", "source_type": "genomia_frequency"}])
+        self.assertTrue(has_population_data(registry))
+        self.assertFalse(has_population_data(registry, {1}))
+        self.assertEqual(add_before_references("Texto [1].\n\n### Referencias\n[1] X", "Nota."),
+                         "Texto [1].\n\nNota.\n\n### Referencias\n[1] X")
+
+    def test_turn_removes_claim_and_adds_note(self):
+        import os
+        import tempfile
+        from langchain_core.messages import AIMessage
+        from evidence import POPULATION_CLAIM_NOTE
+        from test_tools import FakeLLM
+
+        session = rag.Session()
+        session.evidence.add_all([{"key": "v:1", "content": "Variante rs671 en ALDH2.",
+                                   "citation": "Base GenomIA", "source_type": "genomia_variant"}])
+        raw = "rs671 está en ALDH2 y se encuentra en la cohorte chilena sintética [1]."
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(rag, "TURN_LOG_PATH", os.path.join(directory, "t.jsonl")), \
+                mock.patch.object(rag, "TOOL_CHECK", False), \
+                mock.patch.object(rag, "LLM", FakeLLM()), \
+                mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(AIMessage(content=raw))):
+            record = rag.answer_question("y rs671 en chilenos?", session)
+        self.assertTrue(record["answer"].startswith(
+            "rs671 está en ALDH2 [1].\n\n" + POPULATION_CLAIM_NOTE + "\n\nReferencias:"))
+        self.assertEqual(record["phrase_fixes"][-1]["kind"], "poblacion_sin_datos")

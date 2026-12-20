@@ -56,6 +56,11 @@ from evidence import (
     fix_unsupported_phrases,
     fix_tool_mentions,
     fix_note_copies,
+    fix_population_claims,
+    has_population_data,
+    add_before_references,
+    POPULATION_CLAIM_NOTE,
+    CHILE_MENTION,
     frequency_evidence,
     gene_summary_evidence,
     ontology_evidence,
@@ -1919,7 +1924,8 @@ def stream_answer(query, session, extra=None):
 
     - ``llm_start``: empieza una llamada al LLM (``round``, ``citable_ids``:
       números que la respuesta podría citar válidamente en esa ronda; el
-      filtro de streaming los usa para no mostrar citas inválidas).
+      filtro de streaming los usa para no mostrar citas inválidas;
+      ``population_check``: None, "fix" o "hold", ver ``SafeTextFilter``).
     - ``llm_delta``: trozo de texto **crudo** del LLM (``round``, ``text``). No
       está filtrado (puede traer citas inválidas o URL): no se muestra tal cual
       al usuario.
@@ -2018,10 +2024,17 @@ def stream_answer(query, session, extra=None):
             turn_ids = (
                 {item["id"] for item in record["evidence"]} if executed else visible_ids(session)
             )
+            # Sin datos de una población chilena, el filtro de streaming aplica
+            # fix_population_claims; si además la pregunta nombra a Chile,
+            # retiene cada oración entera (la frase llega a mitad de oración).
+            population_check = None
+            if not has_population_data(session.evidence, turn_ids):
+                population_check = "hold" if CHILE_MENTION.search(query) else "fix"
             yield {
                 "type": "llm_start",
                 "round": round_number,
                 "citable_ids": sorted(citable_ids(session.evidence, turn_ids)),
+                "population_check": population_check,
             }
 
             llm_started = time.perf_counter()
@@ -2220,6 +2233,14 @@ def stream_answer(query, session, extra=None):
             # nómbralos sin explicar…"): le hablan al modelo, no al usuario.
             answer_text, note_fixes = fix_note_copies(answer_text)
             phrase_fixes += note_fixes
+            # "En la cohorte chilena sintética, se encontraron…" sin ninguna
+            # evidencia de una población chilena (la búsqueda no filtra por
+            # población): se quita la frase y se avisa al usuario.
+            if not has_population_data(session.evidence, allowed_ids):
+                answer_text, population_fixes = fix_population_claims(answer_text)
+                if population_fixes:
+                    answer_text = add_before_references(answer_text, POPULATION_CLAIM_NOTE)
+                    phrase_fixes += population_fixes
 
         answer, cited_ids, invalid_ids = finalize_answer(
             answer_text, session.evidence, allowed_ids,

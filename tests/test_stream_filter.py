@@ -106,6 +106,17 @@ class SafeTextFilterTests(unittest.TestCase):
         self.assertEqual(shown.strip(), "Es frecuente [1]. Sin embargo, la base no describe las "
                                          "enfermedades ni los rasgos. Fin [2].")
 
+    def test_population_claim_is_never_shown(self):
+        raw = ("rs671 está en ALDH2 y se encuentra en la cohorte chilena sintética [1]. "
+               "Es frecuente [2]. Fin.")
+        for check in ("hold", "fix"):
+            text_filter = SafeTextFilter(VALID, population_check=check)
+            shown = "".join(text_filter.feed(raw[i:i + 4]) for i in range(0, len(raw), 4))
+            shown += text_filter.feed("\n")
+            self.assertNotIn("chilena", shown)
+            if check == "hold":
+                self.assertEqual(shown.strip(), "rs671 está en ALDH2 [1]. Es frecuente [2]. Fin.")
+
     def test_long_unclosed_bracket_is_released(self):
         raw = "Texto [" + "palabra " * (MAX_PENDING_BRACKET // 8 + 2)
         self.assertGreater(stable_end(raw), raw.index("["))
