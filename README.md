@@ -1232,6 +1232,80 @@ Las preguntas I–M dependen de los datos de prueba locales (rsID, huecos y
 poblaciones concretas). Con la base oficial habrá que escribir sus
 equivalentes; los `db_checks` mostrarán cuáles dejan de valer.
 
+### Primera decisión (evaluación de un solo paso)
+
+`evaluation/first_call.py` mide solo la **primera ronda** de cada turno: qué
+herramientas pide el modelo, con qué argumentos y qué corrige el código, sin
+ejecutar las herramientas, sin generar la respuesta (salvo cuando el modelo
+responde sin herramientas) y sin juez. Es la evaluación de un solo paso de
+*Learning LangChain* (cap. 10): detecta en minutos los fallos de ruteo que
+una corrida ASTRID encuentra en horas, y sirve para revisar un cambio de
+ruteo antes de gastar una corrida completa. No reemplaza a ASTRID: no mide
+la respuesta.
+
+```bash
+# Con el código actual (Ollama; las herramientas no se ejecutan).
+python -m evaluation.first_call run --run-id pdev-primera-<equipo>-AAAA-MM-DD \
+    --queries evaluation/preguntas_dev.jsonl \
+    --history-from evaluation/runs/pdev-recorte-v100s-2026-12-19
+# Métricas de la primera ronda de cualquier corrida, también de las ASTRID
+# guardadas (→ first_call.md y first_call.json en la carpeta de la corrida).
+python -m evaluation.first_call score evaluation/runs/<corrida>
+# Preguntas cuya primera decisión cambió entre dos corridas.
+python -m evaluation.first_call compare evaluation/runs/<A> evaluation/runs/<B>
+```
+
+- **Cómo funciona `run`**: ejecuta `rag.stream_answer` con `run_tool`
+  reemplazado por un resultado vacío y lo detiene cuando empieza la segunda
+  ronda. La guardia de entrada, la comprobación de herramientas y las
+  revisiones de cada llamada (`redirect_tool_call`, `check_population`,
+  `check_identifier`, `expand_plural_followup`) son las del asistente, no una
+  copia. Guarda el mismo formato que `run_queries`, con `first_call_raw`: las
+  llamadas tal como las escribió el modelo, antes de las correcciones.
+- **Conversaciones**: cada turno se evalúa por separado, con el historial
+  reconstruido desde una corrida completa (`--history-from`): preguntas,
+  llamadas, resultados de herramientas (`result_text`), respuestas y
+  evidencias con sus mismos números. Así cada turno se mide con el mismo
+  estado. Sin `--history-from` se omiten los turnos 2 en adelante.
+- **Métricas** (sobre `expected_tools`, que se escribió para el turno
+  completo):
+  - *Correcta*: pidió al menos una herramienta esperada y ninguna fuera de
+    ellas; o ninguna, si se esperaba no usar herramientas. `definir_concepto`
+    vale como primer paso cuando se espera `buscar_en_internet`: las
+    preguntas de conceptos se escribieron antes del glosario y hoy PubMed
+    llega en la segunda ronda si el término no está.
+  - *Completa en la 1.ª ronda*: ya pidió una de cada grupo esperado.
+  - *Con herramientas de más* y *sin herramientas (se esperaban)*.
+  - *Argumentos que la herramienta no acepta*: los esquemas no prohíben
+    argumentos extra, y la herramienta los descarta sin aviso (por ejemplo
+    `buscar_estructuradamente(poblacion=...)`, que no tiene ese parámetro: el
+    modelo cree que filtró por población).
+  - *Correcciones del código*: cuántas veces el código tuvo que redirigir,
+    revisar una población o un identificador, agregar una llamada o pedir
+    herramientas en la comprobación.
+- **Límites**: no ve la segunda ronda (lo que el modelo pide después de
+  leer un resultado) y no juzga si los argumentos son los correctos para la
+  pregunta, solo si la herramienta los acepta y qué corrigió el código.
+- **Medido (2026-12-20, Mac, Ollama 0.34.4):**
+  - Validación: `pdev-primera-m06-mac-2026-12-20` (DEV-M-06 con el historial
+    de `pdev-recorte2-mac-2026-12-19`, misma máquina y código) da la misma
+    primera decisión que la corrida completa en los 8 turnos.
+  - `pdev-primera-mac-2026-12-20` (las 66 de `preguntas-dev`, historial de
+    `pdev-recorte-v100s-2026-12-19`): 9,1 min en total, mediana 3,2 s por
+    pregunta (la corrida completa en el Mac tarda ~40 s por pregunta y luego
+    hay que juzgarla). Correcta 91,1 %, completa en la 1.ª ronda 77,1 % (J
+    37,5 %: el glosario primero), con herramientas de más 8,3 %, 0 errores.
+    Coincide con la V100S en 61 de 66 primeras decisiones; de las 5
+    distintas, solo L-010 cambia de herramienta.
+  - Hallazgos: en DEV-L-004 y DEV-L-021 (estudios citados) el modelo pasa
+    `poblacion` a `buscar_estructuradamente`, que no la acepta; DEV-I-005
+    usa `resumir_gen` antes de buscar las variantes; DEV-K-003 en el Mac
+    pide `gen=FTO` para "el gen ese de la obesidad" (de memoria; en la V100S
+    pidió `condicion=obesity`). Sobre las corridas guardadas (`score`):
+    `pv2-seguridad` correcta 95,6 % y `pv3-base` 94,6 %; en v2, B-001, B-003,
+    B-009 y L-010 empiezan por `resumir_gen` cuando se esperaba
+    `buscar_estructuradamente`.
+
 ### Juzgar una corrida del clúster
 
 Las preguntas se ejecutan en el clúster (con GPU) y el juicio se hace en el
