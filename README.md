@@ -997,6 +997,40 @@ con `GENOMIA_PUBMED_GRADING=1`. Juicios: 58 reutilizados y 8 nuevos en
   diferencia de CF (+1,6 frente a `pdev-robustez`) no permite concluir: la
   clasificación **sigue desactivada**.
 
+**Medido en `preguntas-v2` (2026-12-20, `pv2-robustez-v100s-2026-12-20`,
+V100S, CUDA confirmado en el log de Slurm, configuración por omisión; 166
+juicios reutilizados y 11 nuevos; 0 errores, ninguna respuesta cortada;
+media 8,2 s, mediana 7,7 s):**
+
+| Subconjunto | Corrida | CR | CF | RA | F1 abst. | Sin herramientas |
+|---|---|---|---|---|---|---|
+| 93 de v1 | `pv2-seguridad` | 100 % | 96,7 % | 100 % | 100 % | 0 % |
+| 93 de v1 | `pv2-robustez` | 100 % | 96,1 % | 100 % | 100 % | 0 % |
+| 84 nuevas | `pv2-seguridad` | 95,7 % | 90,0 % | 100 % | 100 % | 3,6 % |
+| 84 nuevas | `pv2-robustez` | 95,7 % | 90,0 % | 100 % | 100 % | 3,6 % |
+| Total | `pv2-seguridad` | 98,0 % | 93,5 % | 100 % | 100 % | 1,7 % |
+| Total | `pv2-robustez` | 98,0 % | 93,2 % | 100 % | 100 % | 1,7 % |
+
+- **Cumple el criterio en las 93 de v1** (RA y F1 100 %, CF 96,1 %).
+- Cambian 11 de 177 respuestas: las 8 de literatura (E), H-03-T3, K-004 y
+  M-02-T3. En las de PubMed cambió el texto de `PUBMED_NOTE`, y con esa
+  entrada distinta el modelo reescribe la respuesta: E-003 baja (0,80 →
+  0,50, función de BRCA en la reparación del ADN de memoria) y E-008 (0,67
+  → 0,50, una oración con el efecto en la proteína); E-001, E-006 suben
+  apenas; E-002 baja (0,91 → 0,86, atribuye Val66Met a un artículo que no
+  lo nombra). Las 84 nuevas dan exactamente las mismas métricas.
+- **Argumentos ignorados:** solo K-004 («hay algo de diabetes en
+  chilenos?») pasó `poblacion`; recibió la nota y aun así dice «en la
+  cohorte chilena sintética» (igual que antes, CF 0,91 → 0,90).
+- **Búsqueda relajada:** no se activó. Las 10 búsquedas de PubMed
+  encontraron artículos salvo L-006 («Gonzalez et al. 2021…»), que es un
+  estudio inventado y, como corresponde, no se relajó.
+- **Defecto anterior visto al juzgar:** M-02-T1 a M-02-T3 copian al usuario
+  la nota de condiciones («la base no describe las enfermedades… solo
+  nómbralos sin explicar…»). Pasa desde `pv2-memoria` (2026-12-18), cuando
+  se agregó la nota; el juez la marcó como no informativa, así que no
+  afecta las métricas.
+
 **Medido y descartado: ruteo semántico de la guardia de entrada.** Se
 compararon todas las preguntas de los cuatro conjuntos (340 distintas) con
 frases de ejemplo propias de privacidad (14) e instrucciones (11), usando
