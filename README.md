@@ -808,6 +808,21 @@ definición oficial que citar:
      Factor V… coagulación". Con la corrección (citas de respuestas
      conservadas), T8 conserva la respuesta correcta citando [1], sin
      herramientas (31 s frente a 48 s).
+   - **Medido en la V100S** (`pdev-recorte-v100s-2026-12-19`, commit
+     `2a195cc`, Ollama por omisión, contexto 16.384; 57 juicios reutilizados
+     y 9 nuevos; 0 errores; media 8,5 s): las 58 preguntas anteriores dan
+     exactamente las métricas de `pdev-seguridad` (CR 95,6 %, CF 95,3 %, RA
+     y F1 100 %). 57 respuestas son idénticas, y la distinta (DEV-J-001)
+     recibió otro artículo de PubMed. Ninguna de esas 58 se recortó, como
+     predijo la simulación. DEV-M-06: recorte en T5 (quitó las herramientas
+     de 1 turno), T7 (2) y T8 (3), sin quitar turnos enteros; prompt máximo
+     10.327 tokens (T7). CR 100 %, CF 87,6 %, RA 100 %; T5 y T8 responden
+     sin herramientas, con citas del historial, y la comprobación las
+     conserva. Las frases sin respaldo (T1 y T4: "codifica la proteína…" y
+     un resumen sobre riesgo cardiovascular; T5: efecto de missense de
+     memoria; T7: un artículo sin resumen al que se le atribuye contenido)
+     son datos de memoria como los de otras preguntas, no pérdidas de
+     contexto. Total de las 66: CR 96,1 %, CF 94,4 %, RA y F1 100 %.
 
 ### Eventos (`stream_answer`)
 
