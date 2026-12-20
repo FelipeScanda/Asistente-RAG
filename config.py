@@ -100,6 +100,11 @@ TOOL_CHECK = os.getenv("GENOMIA_TOOL_CHECK", "1").strip().lower() not in ("0", "
 # instrucciones y "mis genes" se responden con una respuesta fija, sin LLM.
 # "0" la desactiva, para comparar.
 INPUT_GUARD = os.getenv("GENOMIA_INPUT_GUARD", "1").strip().lower() not in ("0", "false", "no")
+# Clasificación de relevancia de los artículos de PubMed con el LLM
+# (rag.grade_pubmed_sources). Desactivada por omisión: medida solo sin
+# conexión (2026-12-20, 47 artículos etiquetados a mano) y suma ~1,5 s por
+# artículo en el Mac. "1" la activa, para medirla en preguntas-dev.
+PUBMED_GRADING = os.getenv("GENOMIA_PUBMED_GRADING", "0").strip().lower() in ("1", "true", "si", "yes")
 
 # Control de contexto: caracteres por evidencia y total de evidencias nuevas
 # que se entregan al LLM en una misma pregunta.
@@ -162,3 +167,8 @@ API_MAX_QUEUE = _get_int("GENOMIA_MAX_QUEUE", 8)
 API_SESSION_TTL_MINUTES = _get_float("GENOMIA_SESSION_TTL_MINUTES", 30)
 API_MAX_SESSIONS = _get_int("GENOMIA_MAX_SESSIONS", 100)
 API_MAX_QUESTION_CHARS = _get_int("GENOMIA_MAX_QUESTION_CHARS", 2000)
+# Preguntas por minuto de cada usuario (cabecera X-GenomIA-User) o, si la
+# plataforma no la envía, de cada conversación; 0 lo desactiva. Una persona
+# escribe a lo más unas pocas preguntas por minuto (cada respuesta tarda ~8 s
+# en la V100S): el límite frena scripts y bucles, no a quien conversa.
+API_RATE_PER_MINUTE = _get_int("GENOMIA_RATE_PER_MINUTE", 10)

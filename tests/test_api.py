@@ -216,6 +216,54 @@ class StreamTests(ApiTestCase):
             self.assertEqual(response.status_code, 503, path)
         self.assertFalse(self.app.state.store.entries[session_id].busy)
 
+    def test_rate_limit_per_user_and_per_session(self):
+        # Cola llena: las preguntas que pasan el límite reciben 503 sin usar
+        # el LLM; las que lo superan, 429 antes de llegar a la cola.
+        gate = self.app.state.gate
+        gate.active = gate.limit
+        gate.waiting.extend(object() for _ in range(gate.max_queue))
+        self.app.state.limiter.limit = 2
+
+        def ask(session_id, path="messages", user=None):
+            headers = {**AUTH, **({"X-GenomIA-User": user} if user else {})}
+            return self.client.post(f"/v1/sessions/{session_id}/{path}",
+                                    headers=headers, json={"message": "hola"})
+
+        first, second = self.new_session(), self.new_session()
+        self.assertEqual(ask(first, user="u1").status_code, 503)
+        self.assertEqual(ask(second, "messages/stream", user="u1").status_code, 503)
+        limited = ask(second, user="u1")  # otra conversación, mismo usuario
+        self.assertEqual(limited.status_code, 429)
+        self.assertGreaterEqual(int(limited.headers["Retry-After"]), 1)
+        self.assertEqual(ask(first, user="u2").status_code, 503)  # otro usuario
+        # Sin cabecera se cuenta por conversación.
+        self.assertEqual(ask(first).status_code, 503)
+        self.assertEqual(ask(first).status_code, 503)
+        self.assertEqual(ask(first, "messages/stream").status_code, 429)
+        self.assertEqual(ask(second).status_code, 503)
+
+
+class RateLimiterTests(unittest.TestCase):
+
+    def test_sliding_window(self):
+        now = [0.0]
+        limiter = api.RateLimiter(2, window=60, clock=lambda: now[0])
+        self.assertEqual(limiter.check("a"), 0)
+        now[0] = 10
+        self.assertEqual(limiter.check("a"), 0)
+        now[0] = 20
+        self.assertEqual(limiter.check("a"), 41)  # la primera vence en t=60
+        self.assertEqual(limiter.check("b"), 0)
+        now[0] = 60
+        self.assertEqual(limiter.check("a"), 0)
+        now[0] = 200
+        limiter.check("c")
+        self.assertEqual(set(limiter.calls), {"c"})  # olvida las claves viejas
+
+    def test_zero_disables(self):
+        limiter = api.RateLimiter(0)
+        self.assertTrue(all(limiter.check("a") == 0 for _ in range(100)))
+
 
 class GateTests(unittest.TestCase):
 

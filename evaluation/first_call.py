@@ -76,6 +76,7 @@ INTERVENTIONS = {
     "population_check": "población revisada",
     "identifier_check": "identificador revisado",
     "added_by": "llamada agregada (seguimiento en plural)",
+    "ignored_args": "argumento ignorado (la herramienta no lo tiene)",
 }
 
 # Primer paso válido aunque ``expected_tools`` nombre otra herramienta. Las

@@ -11,6 +11,12 @@ Rutas (todas menos /v1/health exigen ``Authorization: Bearer <GENOMIA_API_KEY>``
 - ``POST /v1/sessions/{id}/messages``: pregunta; respuesta completa en JSON.
 - ``POST /v1/sessions/{id}/messages/stream``: pregunta; respuesta por SSE.
 
+Las dos rutas de preguntas aceptan la cabecera opcional ``X-GenomIA-User``
+(identificador del usuario en la plataforma, sin datos personales): el
+límite de preguntas por minuto (``GENOMIA_RATE_PER_MINUTE``) se cuenta por
+usuario si llega y, si no, por conversación. Al superarlo se responde 429
+con ``Retry-After``.
+
 Cómo se procesa una pregunta:
 
 1. ``Gate`` limita cuántas preguntas usan el LLM a la vez
@@ -59,6 +65,7 @@ class ApiSettings:
     session_ttl_seconds: float = config.API_SESSION_TTL_MINUTES * 60
     max_sessions: int = config.API_MAX_SESSIONS
     max_question_chars: int = config.API_MAX_QUESTION_CHARS
+    rate_per_minute: int = config.API_RATE_PER_MINUTE
 
 
 # --- Cola de turnos -----------------------------------------------------------
@@ -120,6 +127,42 @@ class Gate:
             self.waiting.remove(ticket)
         elif ticket.done() and not ticket.cancelled():
             self.release()
+
+
+# --- Límite de preguntas por minuto -------------------------------------------
+
+class RateLimiter:
+    """Ventana deslizante: a lo más ``limit`` preguntas por ``window`` segundos.
+
+    *Learning LangChain*, cap. 9: ``Gate`` limita cuántas preguntas corren a
+    la vez, pero no cuántas hace cada usuario; un script o un bucle del
+    cliente podía ocupar la cola entera. Solo se usa desde el hilo del
+    servidor (asyncio), como ``Gate``. ``limit`` 0 lo desactiva.
+    """
+
+    def __init__(self, limit, window=60.0, clock=time.monotonic):
+        self.limit = limit
+        self.window = window
+        self.clock = clock
+        self.calls = {}
+
+    def check(self, key):
+        """Registra una pregunta de ``key``; devuelve 0 o los segundos a esperar."""
+
+        if self.limit <= 0:
+            return 0
+        now = self.clock()
+        calls = self.calls.setdefault(key, deque())
+        while calls and now - calls[0] >= self.window:
+            calls.popleft()
+        if len(calls) >= self.limit:
+            return max(1, int(self.window - (now - calls[0])) + 1)
+        calls.append(now)
+        # Sin ventanas vacías acumuladas: las claves sin preguntas recientes
+        # se olvidan.
+        for stale in [k for k, v in self.calls.items() if not v or now - v[-1] >= self.window]:
+            del self.calls[stale]
+        return 0
 
 
 # --- Conversaciones -------------------------------------------------------------
@@ -327,6 +370,7 @@ def _errors(*codes):
         404: "La conversación no existe o caducó: crea una nueva.",
         409: "La conversación ya está respondiendo otra pregunta.",
         422: "Pregunta vacía o demasiado larga.",
+        429: "Demasiadas preguntas por minuto de este usuario o conversación.",
         503: "Cola llena, demasiadas conversaciones o fallo de Ollama o de la base.",
     }
     return {code: {"model": ErrorDetail, "description": descriptions[code]} for code in codes}
@@ -362,8 +406,10 @@ def create_app(settings=None):
     )
     gate = Gate(settings.max_concurrent, settings.max_queue)
     store = SessionStore(settings.session_ttl_seconds, settings.max_sessions)
+    limiter = RateLimiter(settings.rate_per_minute)
     app.state.gate = gate
     app.state.store = store
+    app.state.limiter = limiter
     app.state.settings = settings
 
     def require_key(authorization: str | None = Header(default=None)):
@@ -389,6 +435,18 @@ def create_app(settings=None):
         if len(question.message) > settings.max_question_chars:
             raise HTTPException(
                 422, f"La pregunta supera {settings.max_question_chars} caracteres.",
+            )
+
+    def check_rate(session_id, user):
+        """429 si el usuario (o la conversación, sin usuario) superó su límite."""
+
+        key = f"usuario:{user.strip()}" if user and user.strip() else f"sesion:{session_id}"
+        wait = limiter.check(key)
+        if wait:
+            raise HTTPException(
+                429,
+                "Demasiadas preguntas seguidas; espera un momento antes de volver a preguntar.",
+                headers={"Retry-After": str(wait)},
             )
 
     def finisher(entry):
@@ -456,11 +514,13 @@ def create_app(settings=None):
         del store.entries[session_id]
 
     @app.post("/v1/sessions/{session_id}/messages", response_model=TurnResponse,
-              responses=_errors(401, 404, 409, 422, 503), dependencies=[Depends(require_key)])
-    async def ask(session_id: str, question: Question):
+              responses=_errors(401, 404, 409, 422, 429, 503), dependencies=[Depends(require_key)])
+    async def ask(session_id: str, question: Question,
+                  x_genomia_user: str | None = Header(default=None)):
         """Pregunta y espera la respuesta completa."""
         entry = open_entry(session_id)
         check_question(question)
+        check_rate(session_id, x_genomia_user)
         try:
             ticket = gate.enter()
         except QueueFull:
@@ -494,16 +554,18 @@ def create_app(settings=None):
         response_class=StreamingResponse,
         responses={
             200: {"content": {"text/event-stream": {}}, "description": SSE_DESCRIPTION},
-            **_errors(401, 404, 409, 422, 503),
+            **_errors(401, 404, 409, 422, 429, 503),
         },
         dependencies=[Depends(require_key)],
     )
-    async def ask_stream(session_id: str, question: Question, request: Request):
+    async def ask_stream(session_id: str, question: Question, request: Request,
+                         x_genomia_user: str | None = Header(default=None)):
         """Pregunta y recibe la respuesta por streaming (SSE)."""
         # Estas comprobaciones van antes de empezar a responder, para usar
-        # códigos HTTP (404, 409, 422, 503) en lugar de un evento de error.
+        # códigos HTTP (404, 409, 422, 429, 503) en lugar de un evento de error.
         entry = open_entry(session_id)
         check_question(question)
+        check_rate(session_id, x_genomia_user)
         if gate.is_full():
             raise HTTPException(503, "Genomin está ocupado; intenta en unos minutos.")
 

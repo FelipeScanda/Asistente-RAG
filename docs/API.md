@@ -51,6 +51,7 @@ configurado y la base GenomIA (`/v1/health` indica si están disponibles).
 | `GENOMIA_SESSION_TTL_MINUTES` | `30` | Caducidad de una conversación sin uso |
 | `GENOMIA_MAX_SESSIONS` | `100` | Conversaciones abiertas a la vez |
 | `GENOMIA_MAX_QUESTION_CHARS` | `2000` | Largo máximo de una pregunta |
+| `GENOMIA_RATE_PER_MINUTE` | `10` | Preguntas por minuto de cada usuario (`X-GenomIA-User`) o, sin esa cabecera, de cada conversación; `0` lo desactiva |
 
 ## Rutas
 
@@ -63,6 +64,13 @@ Todas, salvo `/v1/health`, exigen `Authorization: Bearer <clave>`.
 | `DELETE` | `/v1/sessions/{id}` | Cierra la conversación (204) |
 | `POST` | `/v1/sessions/{id}/messages` | `{"message": "..."}` → respuesta completa en JSON |
 | `POST` | `/v1/sessions/{id}/messages/stream` | `{"message": "..."}` → respuesta por SSE |
+
+Las dos rutas de preguntas aceptan la cabecera opcional `X-GenomIA-User`:
+un identificador estable del usuario en la plataforma (por ejemplo su id
+interno), **sin nombre, correo ni otro dato personal**. Sirve para contar el
+límite de preguntas por minuto por persona y no por conversación (abrir
+otra conversación no lo reinicia). Sin la cabecera, el límite se cuenta por
+conversación.
 
 ### Respuesta (JSON y evento `done`)
 
@@ -132,6 +140,7 @@ data: {"session_id": "...", "turn_index": 0, "answer": "La frecuencia ... [1].\n
 | 404 | La conversación no existe o caducó | Crear una nueva (el historial anterior se perdió) |
 | 409 | La conversación ya está respondiendo otra pregunta | Esperar la respuesta anterior; una pregunta a la vez por conversación |
 | 422 | Pregunta vacía o demasiado larga | Validar antes de enviar |
+| 429 | Demasiadas preguntas por minuto de ese usuario o conversación | Esperar los segundos de `Retry-After` y avisar al usuario |
 | 503 | Cola llena, demasiadas conversaciones, o Ollama o la base no responden | Reintentar más tarde (por ejemplo, tras 10, 30 y 60 s) y revisar `/v1/health` |
 
 Si el cliente cierra la conexión a mitad de una respuesta, la API detiene la

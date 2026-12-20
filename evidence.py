@@ -351,15 +351,39 @@ def frequency_evidence(row):
     }
 
 
+# Número de referencia suelto de un artículo ("…as reported [12].") que el
+# modelo podría tomar por una cita de evidencia. No toca la notación HGVS
+# pegada a una letra o corchete ("c.1210-12T[5]").
+BRACKET_REFERENCE = re.compile(r"(?<![\w\]])\[(\d+(?:\s*[,\-–]\s*\d+)*)\]")
+
+
+def external_text(text):
+    """Texto de terceros (PubMed) como dato en una sola línea.
+
+    *Learning LangChain*, cap. 9 (inyección indirecta): el texto que llega
+    de fuera no debe poder imitar la estructura del resultado. Sin saltos de
+    línea no puede simular una línea "Nota:" o una evidencia "[n]"; los
+    números de referencia sueltos pasan a "(ref. n)". En las 159 fichas de
+    PubMed guardadas hasta el 2026-12-20 no había saltos de línea ni texto
+    con forma de instrucción, y la única "[n]" era notación HGVS (no cambia).
+    """
+
+    if not text:
+        return text
+    text = "".join(ch if ch.isprintable() or ch in "\n\t" else " " for ch in str(text))
+    text = " ".join(text.split())
+    return BRACKET_REFERENCE.sub(r"(ref. \1)", text)
+
+
 def pubmed_evidence(source):
     """Convierte un artículo de ``search_pubmed`` en evidencia."""
 
-    title = (source.get("title") or "").rstrip(". ") or None
+    title = (external_text(source.get("title")) or "").rstrip(". ") or None
     content = (
         f"Artículo: {_value(title)}. "
-        f"Revista: {_value(source.get('journal'))}. "
-        f"Fecha: {_value(source.get('publication_date'))}. "
-        f"Resumen: {source.get('abstract') or 'sin resumen disponible'}"
+        f"Revista: {_value(external_text(source.get('journal')))}. "
+        f"Fecha: {_value(external_text(source.get('publication_date')))}. "
+        f"Resumen: {external_text(source.get('abstract')) or 'sin resumen disponible'}"
     )
 
     return {
