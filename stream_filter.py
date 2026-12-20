@@ -22,6 +22,10 @@ de lo ya enviado. Se retiene:
   indica algo al usuario ("puedes", "te recomiendo"): al completarse,
   ``fix_tool_mentions`` la reescribe igual que en la respuesta oficial, así
   que el nombre interno nunca se muestra.
+- la oración en curso si empieza como una nota interna ("la base no
+  describe", "son datos agregados") o trae una instrucción dirigida al
+  modelo: al completarse, ``fix_note_copies`` la recorta igual que en la
+  respuesta oficial.
 
 El texto provisional es una vista previa: el evento ``done`` trae la
 respuesta oficial (con "Referencias") y el cliente debe reemplazar lo que
@@ -32,7 +36,8 @@ import re
 from contextlib import closing
 
 from evidence import (
-    TOOL_DIRECTIVE, TOOL_NAME, clean_answer_text, fix_tool_mentions, strip_urls,
+    NOTE_DIRECTIVE, NOTE_OPENING, TOOL_DIRECTIVE, TOOL_NAME, clean_answer_text,
+    fix_note_copies, fix_tool_mentions, strip_urls,
 )
 
 # Si un "[" no se cierra en esta cantidad de caracteres, no es una cita ni un
@@ -126,7 +131,9 @@ def _tool_sentence_start(raw, end):
     for match in SENTENCE_END.finditer(raw, 0, end):
         start = match.end()
     sentence = raw[start:]
-    if TOOL_NAME.search(sentence) or TOOL_HINT.search(sentence) or TOOL_DIRECTIVE.search(sentence):
+    if (TOOL_NAME.search(sentence) or TOOL_HINT.search(sentence)
+            or TOOL_DIRECTIVE.search(sentence) or NOTE_OPENING.search(sentence)
+            or NOTE_DIRECTIVE.search(sentence)):
         return start
     pending = DIRECTIVE_START.search(raw, 0, end)
     return pending.start(1) if pending else end
@@ -184,6 +191,7 @@ class SafeTextFilter:
 
         prefix, _ = strip_urls(self.raw[:stable_end(self.raw)])
         prefix, _ = fix_tool_mentions(prefix)
+        prefix, _ = fix_note_copies(prefix)
         clean, _, _ = clean_answer_text(prefix, self.valid_ids)
 
         # Solo se agrega texto al final. Si la limpieza cambió algo ya

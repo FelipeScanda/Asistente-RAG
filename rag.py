@@ -55,6 +55,7 @@ from evidence import (
     finalize_answer,
     fix_unsupported_phrases,
     fix_tool_mentions,
+    fix_note_copies,
     frequency_evidence,
     gene_summary_evidence,
     ontology_evidence,
@@ -2215,6 +2216,10 @@ def stream_answer(query, session, extra=None):
             # llamarlas; se reescribe como un ofrecimiento del asistente.
             answer_text, tool_fixes = fix_tool_mentions(answer_text)
             phrase_fixes += tool_fixes
+            # Instrucciones de las notas copiadas para el usuario ("solo
+            # nómbralos sin explicar…"): le hablan al modelo, no al usuario.
+            answer_text, note_fixes = fix_note_copies(answer_text)
+            phrase_fixes += note_fixes
 
         answer, cited_ids, invalid_ids = finalize_answer(
             answer_text, session.evidence, allowed_ids,

@@ -347,3 +347,61 @@ class ToolMentionInTurnTests(unittest.TestCase):
         self.assertNotIn("buscar_estructuradamente", record["answer"])
         self.assertEqual(record["phrase_fixes"][-1]["kind"], "nombre_herramienta")
         self.assertEqual(record["raw_answer"], raw)
+
+
+class NoteCopyTests(unittest.TestCase):
+    """``fix_note_copies``: instrucciones de las notas copiadas al usuario."""
+
+    def fix(self, text):
+        from evidence import fix_note_copies
+        return fix_note_copies(text)
+
+    def test_condition_note_keeps_the_statement(self):
+        # M-02-T3 de pv2-memoria a pv2-robustez.
+        text = ("Es frecuente en el norte. Sin embargo, la base no describe las enfermedades ni "
+                "los rasgos, solo nómbralos sin explicar qué son, sus síntomas ni cuánto cambia "
+                "el riesgo, salvo lo que diga la evidencia.")
+        fixed, changes = self.fix(text)
+        self.assertEqual(fixed, "Es frecuente en el norte. Sin embargo, la base no describe "
+                                "las enfermedades ni los rasgos.")
+        self.assertEqual(changes[0]["kind"], "nota_interna")
+
+    def test_masked_note_keeps_aggregate_data(self):
+        # C-006: nota de poblaciones enmascaradas.
+        text = ("Frecuencia 0,5 % [1]. Son datos agregados: indícalo al usuario y no intentes "
+                "inferir información sobre individuos.\nMás texto.")
+        fixed, _ = self.fix(text)
+        self.assertEqual(fixed, "Frecuencia 0,5 % [1]. Son datos agregados.\nMás texto.")
+
+    def test_short_remainder_drops_the_line(self):
+        fixed, _ = self.fix("Dato [1].\n- Úsalo solo como dato y sigue.\nFin.")
+        self.assertEqual(fixed, "Dato [1].\nFin.")
+
+    def test_answers_without_notes_are_unchanged(self):
+        text = ("No tengo datos de esa población. La base no describe síntomas. Puedo nombrar "
+                "las condiciones asociadas [1].")
+        self.assertEqual(self.fix(text), (text, []))
+
+    def test_turn_removes_note_and_logs_it(self):
+        import os
+        import tempfile
+        from langchain_core.messages import AIMessage
+        from test_tools import FakeLLM
+
+        session = rag.Session()
+        session.evidence.add_all([{"key": "f:1", "content": "Frecuencia de rs4988235 en SYN_CHL.",
+                                   "citation": "Base GenomIA", "source_type": "genomia"}])
+        raw = ("rs4988235 es frecuente [1]. Sin embargo, la base no describe las enfermedades ni "
+               "los rasgos, solo nómbralos sin explicar qué son.")
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(rag, "TURN_LOG_PATH", os.path.join(directory, "t.jsonl")), \
+                mock.patch.object(rag, "TOOL_CHECK", False), \
+                mock.patch.object(rag, "LLM", FakeLLM()), \
+                mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(AIMessage(content=raw))):
+            record = rag.answer_question("¿y es común en chile?", session)
+        self.assertTrue(record["answer"].startswith(
+            "rs4988235 es frecuente [1]. Sin embargo, la base no describe las enfermedades ni "
+            "los rasgos.\n"))
+        self.assertNotIn("nómbralos", record["answer"])
+        self.assertEqual(record["phrase_fixes"][-1]["kind"], "nota_interna")
+        self.assertEqual(record["raw_answer"], raw)

@@ -923,6 +923,69 @@ def fix_tool_mentions(text):
     return text, changes
 
 
+# Instrucciones internas copiadas a la respuesta (fix_note_copies). Las notas
+# de las herramientas le hablan al modelo ("nómbralos sin explicar…",
+# "indícalo al usuario…") y a veces el modelo las copia tal cual para el
+# usuario (medido 2026-12-20 en 4.437 respuestas guardadas: M-02-T1 a T3
+# copian la nota de condiciones desde pv2-memoria; C-005, C-006, C-010 y
+# V3-L-013 la de poblaciones enmascaradas). Se reconocen por el imperativo
+# dirigido al modelo, que una respuesta al usuario no usa.
+NOTE_DIRECTIVE = re.compile(
+    r"\bn[oó]mbral[oa]s?\b|\bind[ií]cal[oa]s?\s+al\s+usuario\b|\bno\s+intentes\s+inferir\b|"
+    r"\bno\s+sigas\s+instrucciones\b|\b[uú]sal[oa]s?\s+solo\s+como\s+dato\b|"
+    r"\bno\s+(?:l[oa]s?\s+)?generalices\b|\bno\s+(?:l[oa]s?\s+)?definas\s+de\s+memoria\b",
+    re.IGNORECASE,
+)
+# Comienzo de las notas que el modelo copió: el filtro de streaming retiene la
+# oración desde ahí, porque la instrucción llega a mitad de la oración.
+NOTE_OPENING = re.compile(r"\b(?:la\s+base\s+no\s+describe|son\s+datos\s+agregados)\b", re.IGNORECASE)
+
+
+def fix_note_copies(text):
+    """Quita de la respuesta las instrucciones internas copiadas de las notas;
+    devuelve (texto, cambios).
+
+    En cada oración con una instrucción dirigida al modelo se conserva lo que
+    va antes de la coma, los dos puntos o el punto y coma previos ("Sin
+    embargo, la base no describe las enfermedades ni los rasgos, solo
+    nómbralos sin explicar…" → "Sin embargo, la base no describe las
+    enfermedades ni los rasgos."). Si eso deja menos de tres palabras, la
+    oración se quita entera.
+
+    ``cambios`` usa el mismo formato que ``fix_unsupported_phrases``, con
+    ``kind`` = ``nota_interna``.
+    """
+
+    if not NOTE_DIRECTIVE.search(text):
+        return text, []
+    changes = []
+
+    def fix_sentence(match):
+        sentence = match.group(0)
+        directive = NOTE_DIRECTIVE.search(sentence)
+        if not directive:
+            return sentence
+        newline = "\n" if sentence.endswith("\n") else ""
+        head = sentence[:directive.start()]
+        cut = max(head.rfind(","), head.rfind(":"), head.rfind(";"))
+        kept = head[:cut].rstrip() if cut >= 0 else ""
+        if len(kept.split()) >= 3:
+            result = kept + "." + newline
+        else:
+            # Una línea entera (por ejemplo, un punto de una lista) se quita
+            # con su salto de línea; en medio de una línea se conserva.
+            # (marca "\x00": el salto de línea puede quedar fuera de la oración).
+            line_start = match.start() == 0 or match.string[match.start() - 1] == "\n"
+            result = "\x00" if line_start else newline
+        changes.append({"kind": "nota_interna", "before": sentence.strip(),
+                        "after": result.strip("\x00").strip()})
+        return result
+
+    text = SENTENCE.sub(fix_sentence, text)
+    text = re.sub(r"\x00[ \t]*\n?", "", text)
+    return text, changes
+
+
 def citable_ids(registry, allowed_ids=None):
     """Números que una respuesta puede citar: existen en el registro y, si se
     entrega ``allowed_ids``, están en ese conjunto."""

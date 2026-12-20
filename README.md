@@ -650,6 +650,24 @@ definición oficial que citar:
        No cambia las métricas de ASTRID: el juez trata esas oraciones como
        no informativas. No arregla que L-015 ofrezca consultar en vez de
        hacerlo.
+   - **Instrucciones internas copiadas** (2026-12-20,
+     `evidence.fix_note_copies`, no cambia `PROMPT_VERSION`). Las notas de las
+     herramientas le hablan al modelo y a veces el modelo las copia para el
+     usuario: M-02-T1 a T3 ("Sin embargo, la base no describe las
+     enfermedades ni los rasgos, solo nómbralos sin explicar qué son…", desde
+     `pv2-memoria`) y C-005, C-006, C-010 y V3-L-013 ("Son datos agregados:
+     indícalo al usuario y no intentes inferir información sobre
+     individuos"). Se reconocen por el imperativo dirigido al modelo
+     (`NOTE_DIRECTIVE`: "nómbralos", "indícalo al usuario", "no intentes
+     inferir", "úsalo solo como dato"…). En esa oración se conserva lo
+     anterior a la coma, los dos puntos o el punto y coma previos ("Sin
+     embargo, la base no describe las enfermedades ni los rasgos.", "Son
+     datos agregados."); si quedan menos de tres palabras, se quita la
+     oración. Se registra en `phrase_fixes` con `kind` = `nota_interna`.
+     Medido sin conexión sobre las 4.437 respuestas guardadas: cambian 24
+     (las 7 preguntas de arriba en varias corridas), ninguna otra, y no
+     queda ninguna copia. No cambia ASTRID (el juez las trata como no
+     informativas).
      - Al comienzo de una oración conserva la mayúscula ("La herramienta X
        no…" → "La consulta de frecuencias de GenomIA no…"; antes quedaba en
        minúscula, V3-H-02-T2).
@@ -877,6 +895,11 @@ completarse, `fix_tool_mentions` la reescribe igual que en la respuesta
 oficial, así que un nombre interno de herramienta nunca se muestra (medido
 con las 66 respuestas crudas que los tenían, en trozos de 1, 4 y 9
 caracteres). Costo: esas oraciones aparecen enteras al llegar su punto.
+Lo mismo con una oración que empieza como una nota interna ("la base no
+describe", "son datos agregados", `NOTE_OPENING`) o trae una instrucción
+dirigida al modelo: al completarse, `fix_note_copies` la recorta igual que en
+la respuesta oficial (medido con las 24 respuestas que las copiaban, en
+trozos de 7 caracteres).
 Así el texto provisional siempre es el comienzo de la respuesta oficial.
 `leak_check` recibe el texto crudo; la API usará
 `rag.reveals_system_prompt(texto, threshold=1)`, más estricto que la respuesta

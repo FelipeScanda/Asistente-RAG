@@ -96,6 +96,16 @@ class SafeTextFilterTests(unittest.TestCase):
         self.assertFalse(any("[" in part for part in shown))
         self.assertEqual(text_filter.shown, "Lee este artículo")
 
+    def test_note_copy_is_never_shown(self):
+        raw = ("Es frecuente [1]. Sin embargo, la base no describe las enfermedades ni los rasgos, "
+               "solo nómbralos sin explicar qué son. Fin [2].")
+        text_filter = SafeTextFilter(VALID)
+        shown = "".join(text_filter.feed(raw[i:i + 3]) for i in range(0, len(raw), 3))
+        shown += text_filter.feed("\n")
+        self.assertNotIn("nómbralos", shown)
+        self.assertEqual(shown.strip(), "Es frecuente [1]. Sin embargo, la base no describe las "
+                                         "enfermedades ni los rasgos. Fin [2].")
+
     def test_long_unclosed_bracket_is_released(self):
         raw = "Texto [" + "palabra " * (MAX_PENDING_BRACKET // 8 + 2)
         self.assertGreater(stable_end(raw), raw.index("["))
