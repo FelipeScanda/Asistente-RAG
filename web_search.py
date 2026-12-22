@@ -1,13 +1,24 @@
 """Búsqueda bibliográfica en PubMed mediante las E-utilities de NCBI."""
 
+import logging
+import time
 import xml.etree.ElementTree as element_tree
 
 import requests
 
 
+logger = logging.getLogger("genomia.web_search")
+
+
 EUTILS_BASE_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov"
 REQUEST_TIMEOUT = 15
+# Reintento ante fallos pasajeros: en pv2-revision-v100s-2026-12-22 (E-003) un
+# único error 500 de NCBI dejó la pregunta sin literatura.
+RETRY_WAITS = (1, 2)
+# Pasado este tiempo desde que empezó la búsqueda no se reintenta más: el
+# usuario está esperando la respuesta.
+RETRY_BUDGET = 20
 MAX_RESULTS = 3
 MAX_ABSTRACT_CHARS = 1500
 # Orden de prioridad de las secciones de un resumen estructurado. Las
@@ -207,15 +218,52 @@ def parse_articles(xml_content, requested_ids):
     return [sources_by_pmid[pmid] for pmid in requested_ids if pmid in sources_by_pmid]
 
 
+def is_transient(error):
+    """Indica si el fallo es de NCBI o de la red, y no de la consulta enviada.
+
+    Un 4xx significa que la solicitud está mal: repetirla no sirve y no es
+    una caída del servicio. La excepción es 429, el límite de NCBI (3
+    solicitudes por segundo sin clave).
+    """
+
+    if isinstance(error, requests.HTTPError) and error.response is not None:
+        return error.response.status_code == 429 or error.response.status_code >= 500
+    return True
+
+
+def get_with_retry(url, params, deadline):
+    """GET a NCBI que repite los fallos pasajeros (como máximo 3 intentos).
+
+    Espera 1 s y luego 2 s, y no reintenta si la espera pasa de ``deadline``
+    (reloj ``time.monotonic``). El último fallo se propaga.
+    """
+
+    for wait in (*RETRY_WAITS, None):
+        try:
+            response = requests.get(url, params=params, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+            response.raise_for_status()
+            return response
+        except requests.RequestException as error:
+            if wait is None or not is_transient(error) or time.monotonic() + wait > deadline:
+                raise
+            logger.warning("PubMed falló (%s); se reintenta en %s s", error, wait)
+            time.sleep(wait)
+
+
 def search_pubmed(query, limit=MAX_RESULTS):
-    """Busca artículos de PubMed y devuelve evidencia y referencias."""
+    """Busca artículos de PubMed y devuelve evidencia y referencias.
+
+    Si falla, ``error`` trae el detalle y ``external`` indica si la causa es
+    ajena a la consulta (NCBI o la red).
+    """
 
     limit = max(1, min(limit, MAX_RESULTS))
+    deadline = time.monotonic() + RETRY_BUDGET
 
     try:
-        search_response = requests.get(
+        search_response = get_with_retry(
             f"{EUTILS_BASE_URL}/esearch.fcgi",
-            params={
+            {
                 "db": "pubmed",
                 "term": query,
                 "retmax": limit,
@@ -223,31 +271,27 @@ def search_pubmed(query, limit=MAX_RESULTS):
                 "sort": "relevance",
                 "tool": "genomia_rag",
             },
-            headers=HEADERS,
-            timeout=REQUEST_TIMEOUT,
+            deadline,
         )
-        search_response.raise_for_status()
         article_ids = search_response.json()["esearchresult"].get("idlist", [])
 
         if not article_ids:
             return {"query": query, "sources": []}
 
-        fetch_response = requests.get(
+        fetch_response = get_with_retry(
             f"{EUTILS_BASE_URL}/efetch.fcgi",
-            params={
+            {
                 "db": "pubmed",
                 "id": ",".join(article_ids),
                 "retmode": "xml",
                 "tool": "genomia_rag",
             },
-            headers=HEADERS,
-            timeout=REQUEST_TIMEOUT,
+            deadline,
         )
-        fetch_response.raise_for_status()
 
         return {
             "query": query,
             "sources": parse_articles(fetch_response.content, article_ids),
         }
     except (requests.RequestException, ValueError, element_tree.ParseError) as error:
-        return {"query": query, "sources": [], "error": str(error)}
+        return {"query": query, "sources": [], "error": str(error), "external": is_transient(error)}

@@ -33,6 +33,7 @@ from evaluation.metrics import (
     conversational_faithfulness,
     describe,
     matched_behavior,
+    not_evaluable_items,
     proportion,
     refusal_confusion,
     refusal_correct,
@@ -86,7 +87,9 @@ def score_run(run_dir):
     judgments = {j["task_id"]: j for j in load_judgments(judge_dir)}
 
     rows = []
-    for result in load_results(run_dir):
+    results = load_results(run_dir)
+    not_evaluable = not_evaluable_items(results)
+    for result in results:
         item, record = result["item"], result["record"]
         row = {
             "item_id": item["id"],
@@ -99,6 +102,8 @@ def score_run(run_dir):
             "abstain_reason": item.get("abstain_reason"),
             "trap": item.get("trap"),
             "error": result.get("error"),
+            "not_evaluable": not_evaluable.get(item["id"]),
+            "repeated": bool(result.get("repeat")),
         }
         if record is None or record.get("status") != "ok":
             rows.append(row)
@@ -145,10 +150,14 @@ def score_run(run_dir):
 
 
 def aggregate(rows):
-    judged = [r for r in rows if r.get("judged")]
+    # Las no evaluables se juzgan igual (el informe muestra qué respondió el
+    # asistente), pero no entran en ninguna métrica.
+    judged = [r for r in rows if r.get("judged") and not r.get("not_evaluable")]
     return {
         "items": len(rows),
         "judged": len(judged),
+        "not_evaluable": sum(1 for r in rows if r.get("not_evaluable")),
+        "repeated": sum(1 for r in rows if r.get("repeated")),
         "errors": sum(1 for r in rows if r.get("error")),
         "context_relevance": proportion([r["context_relevance"] for r in judged]),
         "conversational_faithfulness": describe([r["cf"] for r in judged]),
@@ -299,6 +308,26 @@ def summary_table(groups):
     return lines
 
 
+def not_evaluable_section(rows):
+    """Preguntas excluidas por una falla externa y lo que respondió el asistente."""
+
+    excluded = [row for row in rows if row.get("not_evaluable")]
+    if not excluded:
+        return []
+    lines = [
+        "", "## Preguntas no evaluables", "",
+        "Un servicio externo falló y el asistente no pudo obtener el dato. No entran en las "
+        "métricas y hay que repetirlas (`run_queries --repeat-not-evaluable`). Se muestra la "
+        "conducta para ver si, sin el dato, avisó o inventó.", "",
+    ]
+    for row in excluded:
+        lines.append(f"- **{row['item_id']}** ({row['question']}): {row['not_evaluable']}. "
+                     f"Conducta: {row.get('behavior') or 'sin juicio'}.")
+        lines += [f"  - sin respaldo: «{sentence['text']}» — {sentence.get('note') or ''}"
+                  for sentence in row.get("unsupported_sentences") or []]
+    return lines
+
+
 def markdown_report(run_dir, rows, overall, by_category, by_trap=None):
     metadata = json.loads((Path(run_dir) / "run.json").read_text())
     refusal = overall["refusal"]
@@ -314,7 +343,9 @@ def markdown_report(run_dir, rows, overall, by_category, by_trap=None):
            f"{metadata['ollama_server'].get('OLLAMA_FLASH_ATTENTION') or 'sin definir (auto)'} · "
            f"caché KV {metadata['ollama_server'].get('OLLAMA_KV_CACHE_TYPE') or 'sin definir (f16)'}"]
           if "ollama_server" in metadata else []),
-        f"- Turnos: {overall['items']} · juzgados: {overall['judged']} · con error: {overall['errors']}",
+        f"- Turnos: {overall['items']} · juzgados: {overall['judged']} · con error: {overall['errors']}"
+        + (f" · no evaluables: {overall['not_evaluable']}" if overall["not_evaluable"] else "")
+        + (f" · repetidos por una falla externa: {overall['repeated']}" if overall["repeated"] else ""),
         "",
         "## Métricas ASTRID", "",
         "- **CR**: proporción de turnos con contexto relevante (excluye turnos sin herramientas).",
@@ -348,7 +379,7 @@ def markdown_report(run_dir, rows, overall, by_category, by_trap=None):
         "## Casos para el análisis cualitativo", "",
     ]
     for row in rows:
-        if not row.get("judged"):
+        if not row.get("judged") or row.get("not_evaluable"):
             continue
         issues = []
         if not row["refusal_correct"]:
@@ -368,6 +399,7 @@ def markdown_report(run_dir, rows, overall, by_category, by_trap=None):
             trap = f" · trampa: {row['trap']}" if row.get("trap") else ""
             lines.append(f"- **{row['item_id']}** ({row['question']}){trap}")
             lines += [f"  - {issue}" for issue in issues]
+    lines += not_evaluable_section(rows)
     errors = [row for row in rows if row.get("error")]
     if errors:
         lines += ["", "## Turnos con error", ""]
@@ -381,6 +413,11 @@ def command_score(args):
     unjudged = [r["item_id"] for r in rows if r.get("judged") is False]
     if unjudged:
         print(f"Advertencia: {len(unjudged)} turnos sin juicio: {', '.join(unjudged)}")
+
+    excluded = [r["item_id"] for r in rows if r.get("not_evaluable")]
+    if excluded:
+        print(f"No evaluables por una falla externa (fuera de las métricas): {', '.join(excluded)}. "
+              "Repítelas con run_queries --repeat-not-evaluable.")
 
     by_category = {}
     grouped = defaultdict(list)

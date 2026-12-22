@@ -1000,7 +1000,10 @@ def buscar_en_internet(consulta: str, limite: int = 3) -> str:
     result = search_pubmed(consulta, limit=limite)
     if result.get("error"):
         logger.error("PubMed falló: %s", result["error"])
-        return tool_payload(error="No se pudo consultar PubMed.")
+        # external_failure no lo ve el modelo: queda en el registro para que la
+        # evaluación distinga una caída de PubMed de un error del asistente.
+        failure = {"external_failure": "pubmed"} if result.get("external") else {}
+        return tool_payload(error="No se pudo consultar PubMed.", **failure)
 
     sources = result["sources"]
     filters, notes = {"consulta": consulta}, []
@@ -1211,12 +1214,20 @@ def run_tool(tool_call):
         return {"error": f"Argumentos inválidos en {tool_name}: {error}"}
     except Exception as error:
         logger.exception("Falló la herramienta %s", tool_name)
-        return {
+        payload = {
             "error": (
                 f"No se pudo completar la consulta con {tool_name} "
                 f"({type(error).__name__})."
             )
         }
+        # Sin conexión con la base: falla externa, como la de PubMed. Una
+        # consulta cancelada por statement_timeout no lo es (la hicimos lenta
+        # nosotros), aunque psycopg la clasifique como OperationalError.
+        if isinstance(error, psycopg.OperationalError) and not isinstance(
+            error, psycopg.errors.QueryCanceled
+        ):
+            payload["external_failure"] = "base_de_datos"
+        return payload
 
 
 def redirect_tool_call(tool_call):
@@ -2290,6 +2301,8 @@ def stream_answer(query, session, extra=None):
                         "evidence_ids": [item["id"] for item in delivered + glossary],
                         "omitted_evidence": omitted,
                     })
+                    if payload.get("external_failure"):
+                        call_record["external_failure"] = payload["external_failure"]
                     if payload.get("concept_search"):
                         call_record["concept_search"] = payload["concept_search"]
                     record["notices"].extend(payload.get("notices", []))

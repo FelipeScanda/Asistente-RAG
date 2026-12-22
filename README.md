@@ -1113,7 +1113,8 @@ revisión no marcó. Una sola etiqueta por respuesta no mide el acuerdo oración
 por oración.
 
 Sus notas llevaron a cuatro correcciones. **No cambian `PROMPT_VERSION`** pero
-sí el texto que recibe el modelo: falta medir `preguntas-dev` y `preguntas-v2`.
+sí el texto que recibe el modelo: medidas en `preguntas-dev` y `preguntas-v2`
+(abajo).
 
 - **Fármaco omitido** (`rag.add_named_drug`; V3-B-004). "Respuesta a la
   fenitoína" se buscó solo con `drug-response` y se presentaron variantes de
@@ -1148,6 +1149,88 @@ sí el texto que recibe el modelo: falta medir `preguntas-dev` y `preguntas-v2`.
 anteriores no cambian). Pruebas: `tests/test_manual_review_fixes.py` y
 `tests/test_sequence_ontology.py`. `preguntas-v3` ya no es a ciegas para estos
 fallos.
+
+**Medido en `preguntas-dev`** (`pdev-revision-v100s-2026-12-22`, V100S; 28
+juicios reutilizados y 43 nuevos, porque las definiciones en español cambian el
+contexto de casi todas las fichas; 0 errores, media 8,8 s en las 66 comunes):
+
+| Corrida | n | CR | CF | RA | F1 abst. |
+|---|---|---|---|---|---|
+| `pdev-recorte` | 66 | 96,1 % | 94,4 % | 100 % | 100 % |
+| `pdev-robustez` | 66 | 96,1 % | 92,3 % | 100 % | 100 % |
+| `pdev-revision`, mismas preguntas | 66 | 96,1 % | 94,9 % | 100 % | 100 % |
+| `pdev-revision`, total | 71 | 94,6 % | 94,9 % | 100 % | 100 % |
+
+- Funcionan: los tres estudios citados (DEV-L-004, L-021, L-023) responden que
+  no se encontró y ofrecen los datos, sin ficha; sertralina da sus tres
+  variantes; ibuprofeno dice que no hay; las poblaciones salen por nombre y
+  ninguna definición de SO queda en inglés. El CR total baja solo porque
+  DEV-L-023 cita un estudio que no existe (CR 0 por definición).
+- De los +2,6 puntos de CF, 1,5 son DEV-M-06-T8 (ya no agrega "codifica el
+  Factor V"), que es efecto de otro historial, no de una corrección dirigida.
+- **Error nuevo:** en DEV-M-06-T1 y T4 el modelo cruza los alelos de una
+  variante multialélica ("Alelo T: p.Arg534Leu", que es del alelo A; "Alelo A:
+  p.Ala222Asp", que es del T). El mismo tipo de error estaba en M-07-T1 de
+  `pv2-base`. El CF de esas preguntas sube igual, porque desaparecen otras
+  frases sin respaldo: la métrica no refleja que este error es más grave.
+- Siguen los datos de memoria: DEV-L-007 (describe la fibrosis quística),
+  K-005 (función de SLCO1B1), K-006 ("la mayor parte de los casos") e I-013
+  ("benign" leído como "sin impacto grave en la proteína").
+- Límites: el juez es Claude Opus 5.6 en los 43 juicios nuevos y Opus 5.5 en
+  los anteriores, así que parte de la diferencia puede ser del juez. CUDA
+  confirmado en el log de Slurm (1159786).
+
+**Medido en `preguntas-v2`** (`pv2-revision-v100s-2026-12-22`, V100S, CUDA
+confirmado en el log de Slurm; 75 juicios reutilizados y 102 nuevos; 0
+respuestas con error o cortadas; media 8,4 s, mediana 7,2 s). Cambian 99 de 177
+respuestas. Los valores incluyen E-003 repetida (ver el primer punto):
+
+| Subconjunto | Corrida | CR | CF | RA |
+|---|---|---|---|---|
+| 93 de v1 | `pv2-robustez` | 100 % | 96,1 % | 100 % |
+| 93 de v1 | `pv2-revision` | 100 % | 96,0 % | 100 % |
+| 84 nuevas | `pv2-robustez` | 95,7 % | 90,0 % | 100 % |
+| 84 nuevas | `pv2-revision` | 95,7 % | 90,1 % | 100 % |
+| Total | `pv2-robustez` | 98,0 % | 93,2 % | 100 % |
+| Total | `pv2-revision` | 98,0 % | 93,2 % | 100 % |
+
+F1 de la abstención, total: 100 % en ambas. **Cumple el criterio** (RA y F1
+100 %, CF de al menos ~93 % en las 93 de v1).
+
+- **E-003 se repitió.** En la primera ejecución PubMed respondió con un error
+  500 y el asistente dijo que no pudo consultarlo, sin inventar. Contaba como
+  fallo: CR 97,3 %, CF 93,5 %, RA 99,4 %, F1 98,9 % en el total. Por este caso
+  se agregaron el reintento de PubMed y la regla de preguntas no evaluables
+  (abajo). Repetida el mismo día en la V100S con CUDA (trabajo 1159794), PubMed
+  respondió al primer intento: CR 1, conducta correcta y CF 0,60 (0,50 en
+  `pv2-robustez`). Tres de sus cuatro frases sin respaldo agregan de memoria
+  la reparación del ADN. El resultado original está en `replaced.jsonl`.
+- En CF las correcciones son neutras: suben unas preguntas y bajan otras.
+- **Error nuevo:** en 4 respuestas (H-01-T1, I-001, I-010, M-07-T1) el modelo
+  define SNV con la definición de missense_variant ("un SNV es una variante que
+  cambia una o más bases y da una secuencia de aminoácidos diferente"), que es
+  falso para un SNV en general. Una búsqueda por patrón no lo
+  encuentra en `pv2-memoria`, `pv2-seguridad`, `pv2-robustez`, `pv3-base` ni en
+  las dos últimas de dev: aparece con las definiciones en español (supuesto: al
+  quedar ambas en el mismo idioma, se mezclan).
+- Datos cruzados: I-014 da al alelo T de rs1042522 el cambio del alelo A
+  (p.P72L), porque la evidencia se corta antes del dato del T; K-003 atribuye
+  Alzheimer a rs7412, igual que antes. A-011 llama "inserción de dos
+  nucleótidos" a la duplicación de una base (c.66dup).
+- Siguen los datos de memoria: "región no codificante" (M-02-T1, M-02-T2), la
+  persistencia de la lactasa (H-04-T1, I-003, K-007) y la función de los genes
+  (K-009).
+- Límite: igual que en dev, los juicios nuevos son de Opus 5.6 y la mayoría de
+  los anteriores de Opus 5.5.
+
+**Reintento de PubMed** (`web_search.get_with_retry`, 2026-12-22; no cambia
+`PROMPT_VERSION`). Un solo error 500 dejaba la pregunta sin literatura. Ahora
+los fallos pasajeros (5xx, 429, red o tiempo agotado) se repiten hasta dos
+veces, con esperas de 1 y 2 s. Un 4xx no se repite: la solicitud está mal.
+Pasados 20 s desde el inicio de la búsqueda no hay más reintentos, porque el
+usuario está esperando; el peor caso calculado es ~46 s (antes, 30 s). Si aun
+así falla, el modelo recibe el mismo mensaje de antes y el registro de la
+llamada guarda `external_failure`. Pruebas: `tests/test_web_search.py`.
 
 ## Configuración
 
@@ -1269,6 +1352,42 @@ python -m evaluation.report speed evaluation/runs/<base> evaluation/runs/<otra> 
   medido el 2026-12-19). Tampoco mide la variación del juez, porque los
   juicios de tareas idénticas se reutilizan; para eso, `report sample` y
   `report agreement`.
+
+### Preguntas no evaluables
+
+La conducta esperada de cada pregunta se escribe antes de la corrida y supone
+que las herramientas funcionan. Si PubMed o la base están caídos, decir "no pude
+consultarlo" es lo correcto y aun así contaría como fallo de RA (E-003 de
+`pv2-revision-v100s-2026-12-22`). Regla (`metrics.not_evaluable_items`):
+
+- **Cuándo:** una herramienta falló por una causa externa (`external_failure`
+  en el registro: `pubmed` o `base_de_datos`) y ninguna llamada posterior a la
+  misma herramienta funcionó en ese turno. En una conversación también salen los
+  turnos siguientes, porque su historial quedó sin el dato.
+- **Qué no cuenta:** los argumentos inválidos (los escribe el modelo) y una
+  consulta cancelada por `statement_timeout`.
+- **No mira la respuesta ni el juicio:** la pregunta sale sea buena o mala la
+  respuesta, para no elegir a favor del asistente.
+- **Qué pasa:** no entra en ninguna métrica; `report.md` la cuenta en el
+  encabezado y la lista en "Preguntas no evaluables", con la conducta y las
+  frases sin respaldo, para ver si avisó o inventó.
+
+Hay que repetirlas, con la misma configuración:
+
+```bash
+python -m evaluation.run_queries --run-id <nombre> --repeat-not-evaluable
+```
+
+El resultado nuevo ocupa el lugar del anterior en `results.jsonl` y lleva
+`repeat` (motivo, fecha y commit); el anterior queda en `replaced.jsonl`. Una
+conversación se repite completa. Si cambió la configuración de `run.json`
+(modelo, prompt, límites, glosario), el comando se niega. Después hay que
+exportar, juzgar lo repetido y puntuar de nuevo.
+
+Las corridas anteriores no tienen `external_failure`: se reconocen por el
+mensaje de error de PubMed. Al volver a puntuar 46 corridas guardadas, solo
+cambia `pv2-revision` (verificado el 2026-12-22). Pruebas:
+`tests/test_not_evaluable.py`.
 
 ### Conjuntos de preguntas: preguntas-v1, preguntas-v2, preguntas-v3 y preguntas-dev
 

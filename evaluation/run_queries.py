@@ -15,6 +15,11 @@ Crea ``evaluation/runs/<run-id>/`` con:
 Las conversaciones (categoría H) se ejecutan en orden dentro de una misma
 sesión. Si la ejecución se interrumpe, al repetir el comando se omiten las
 preguntas ya respondidas (una conversación incompleta se repite completa).
+
+Si un servicio externo falla (PubMed, la base), la pregunta queda **no
+evaluable** (``metrics.not_evaluable_items``) y se repite sola con:
+
+    python -m evaluation.run_queries --run-id completa --repeat-not-evaluable
 """
 
 import argparse
@@ -30,6 +35,7 @@ from pathlib import Path
 
 import config
 import rag
+from evaluation.metrics import not_evaluable_items
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -197,6 +203,88 @@ def run_unit(unit):
         }
 
 
+def configuration_changes(saved, current):
+    """Claves de configuración distintas entre dos ``run.json``.
+
+    Ignora la fecha y el commit (la corrección que motiva la repetición puede
+    estar en un commit nuevo) y las claves que alguna de las dos no registra.
+    """
+
+    ignored = {"run_id", "started_at", "git"}
+    return sorted(
+        key for key in set(saved) & set(current) - ignored if saved[key] != current[key]
+    )
+
+
+def repeat_not_evaluable(run_dir):
+    """Repite las preguntas no evaluables y reemplaza su línea en ``results.jsonl``.
+
+    - Una conversación se repite completa: sus turnos comparten historial.
+    - Cada resultado queda en su mismo lugar, así ``judge export`` conserva los
+      ids de las tareas y solo hay que juzgar lo que cambió.
+    - El resultado anterior se guarda en ``replaced.jsonl`` y el nuevo lleva
+      ``repeat`` (motivo, fecha y commit): la repetición queda a la vista.
+    - Se niega si la configuración no es la de la corrida.
+    """
+
+    results_path = run_dir / "results.jsonl"
+    results = load_items(results_path)
+    reasons = not_evaluable_items(results)
+    if not reasons:
+        print(f"No hay preguntas no evaluables en {run_dir}")
+        return
+
+    saved = json.loads((run_dir / "run.json").read_text())
+    current = run_metadata(run_dir.name, ROOT / saved["queries_file"])
+    changes = configuration_changes(saved, current)
+    if changes:
+        sys.exit(f"La configuración no es la de la corrida ({', '.join(changes)}): "
+                 "lo repetido no sería comparable.")
+
+    conversations = {r["item"].get("conversation_id") for r in results if r["item"]["id"] in reasons}
+    units = group_units([
+        r["item"] for r in results
+        if r["item"]["id"] in reasons or r["item"].get("conversation_id") in conversations - {None}
+    ])
+    warm_up_concept_vectors()
+    print(f"Repitiendo {sum(len(unit) for unit in units)} preguntas: "
+          + ", ".join(f"{item_id} ({reason})" for item_id, reason in reasons.items()))
+    repeated = {}
+    for unit in units:
+        for result in run_unit(unit):
+            item_id = result["item"]["id"]
+            result["repeat"] = {
+                "reason": reasons.get(item_id, "misma conversación"),
+                "at": datetime.now(timezone.utc).isoformat(),
+                "git": current["git"],
+            }
+            repeated[item_id] = result
+            print(f"{item_id} {'error' if result['error'] else 'ok'} "
+                  f"({result['wall_seconds']} s)", flush=True)
+
+    def line(result):
+        return json.dumps(result, ensure_ascii=False, default=str) + "\n"
+
+    with open(run_dir / "replaced.jsonl", "a", encoding="utf-8") as output:
+        output.writelines(line(r) for r in results if r["item"]["id"] in repeated)
+    # Se escribe aparte y se renombra: una interrupción no deja la corrida a medias.
+    updated = [repeated.get(r["item"]["id"], r) for r in results]
+    temporary = results_path.with_suffix(".tmp")
+    with open(temporary, "w", encoding="utf-8") as output:
+        output.writelines(line(result) for result in updated)
+    temporary.replace(results_path)
+    report_not_evaluable(updated)
+
+
+def report_not_evaluable(results):
+    """Avisa al terminar qué preguntas hay que repetir."""
+
+    reasons = not_evaluable_items(results)
+    if reasons:
+        print("No evaluables (repítelas con --repeat-not-evaluable): "
+              + ", ".join(f"{item_id} ({reason})" for item_id, reason in reasons.items()))
+
+
 def main():
     parser = argparse.ArgumentParser(description="Ejecuta las consultas de evaluación.")
     parser.add_argument("--run-id", required=True, help="Nombre de la ejecución (carpeta).")
@@ -204,12 +292,20 @@ def main():
     parser.add_argument("--ids", help="Ids o conversaciones separados por coma.")
     parser.add_argument("--categories", help="Categorías separadas por coma, p. ej. A,F,G.")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--repeat-not-evaluable", action="store_true",
+                        help="Repite solo las preguntas que una falla externa dejó sin evaluar.")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.WARNING,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     run_dir = RUNS_DIR / args.run_id
+    if args.repeat_not_evaluable:
+        if not (run_dir / "results.jsonl").exists():
+            sys.exit(f"No existe {run_dir / 'results.jsonl'}")
+        rag.TURN_LOG_PATH = ""
+        repeat_not_evaluable(run_dir)
+        return
     run_dir.mkdir(parents=True, exist_ok=True)
     results_path = run_dir / "results.jsonl"
     metadata_path = run_dir / "run.json"
@@ -252,6 +348,8 @@ def main():
             status = "error" if result["error"] else "ok"
             print(f"[{count}/{total}] {result['item']['id']} {status} "
                   f"({result['wall_seconds']} s)", flush=True)
+    if results_path.exists():
+        report_not_evaluable(load_items(results_path))
 
 
 if __name__ == "__main__":
