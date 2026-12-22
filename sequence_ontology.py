@@ -18,7 +18,7 @@ import json
 import re
 from functools import lru_cache
 
-from config import SO_GLOSSARY_PATH
+from config import SO_GLOSSARY_PATH, SO_TRANSLATIONS_PATH
 
 
 MAX_TERMS = 3
@@ -56,6 +56,29 @@ def load_glossary(path=SO_GLOSSARY_PATH):
             if term["id"] not in ids:
                 ids.append(term["id"])
     return glossary, terms, index
+
+
+@lru_cache(maxsize=1)
+def load_translations(path=SO_TRANSLATIONS_PATH):
+    """{id: (definición original, traducción)}; vacío si falta el archivo."""
+
+    try:
+        with open(path, encoding="utf-8") as source:
+            terms = json.load(source)["terms"]
+    except FileNotFoundError:
+        return {}
+    return {term["id"]: (term["definition"], term["definition_es"]) for term in terms}
+
+
+def spanish_definition(term):
+    """Traducción fija de la definición de ``term``, o ``None``.
+
+    Solo vale si el original no cambió desde que se tradujo: con un glosario
+    regenerado se vuelve al inglés en vez de citar una traducción vieja.
+    """
+
+    original, translation = load_translations().get(term.get("id"), (None, None))
+    return translation if translation and original == term.get("definition") else None
 
 
 def _candidates(key):

@@ -24,6 +24,8 @@ referencias desde el código, para que el modelo no pueda inventarlas.
 
 import re
 
+from sequence_ontology import spanish_definition
+
 
 NOT_REPORTED = "no informado"
 
@@ -593,16 +595,23 @@ def concept_evidence(term, sources, parents=()):
 def ontology_evidence(term, parents, version, compact=False):
     """Definición oficial de un término de Sequence Ontology.
 
-    La definición se entrega textual y en inglés para que el modelo no la
-    reformule con su conocimiento; puede traducirla conservando el original.
+    Si hay una traducción fija (``sequence_ontology.spanish_definition``) se
+    entrega solo en español: con el original en inglés, el modelo lo copiaba
+    tal cual o lo traducía mal ("una secuencia de variante", pv3-base
+    V3-L-003). Sin traducción se entrega textual en inglés.
     ``compact`` omite términos padre y sinónimos: es la forma breve que se
     adjunta a los resultados de variantes y genes.
     """
 
+    def quoted(item):
+        spanish = spanish_definition(item)
+        return ("traducida al español", spanish) if spanish else ("en inglés", item["definition"])
+
+    language, definition = quoted(term)
     if compact:
         content = (
             f"Definición de Sequence Ontology de {term['name']} ({term['id']}), "
-            f'en inglés: "{term["definition"]}" '
+            f'{language}: "{definition}" '
             f"Fuente: Sequence Ontology, versión {_value(version)}."
         )
     else:
@@ -610,13 +619,13 @@ def ontology_evidence(term, parents, version, compact=False):
         for parent in parents:
             text = f"{parent['name']} ({parent['id']})"
             if parent.get("definition"):
-                text += f', definido como "{parent["definition"]}"'
+                text += f', definido como "{quoted(parent)[1]}"'
             parent_texts.append(text)
 
         synonyms = ", ".join(term.get("synonyms") or []) or "ninguno"
         content = (
             f"Término de Sequence Ontology {term['name']} ({term['id']}). "
-            f'Definición oficial (en inglés): "{term["definition"]}" '
+            f'Definición oficial ({language}): "{definition}" '
             f"Es un tipo de: {'; '.join(parent_texts) or NOT_REPORTED}. "
             f"Sinónimos en SO: {synonyms}. "
             f"Fuente: Sequence Ontology, versión {_value(version)}."

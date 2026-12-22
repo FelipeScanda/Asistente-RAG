@@ -71,6 +71,8 @@ from evidence import (
 )
 from population_frequency import (
     available_populations,
+    population_labels,
+    population_summary,
     build_privacy_notice,
     compare_frequencies,
     list_populations,
@@ -694,9 +696,12 @@ def consultar_frecuencia_poblacional(
         notes.append(missing)
     elif poblacion and filters and not rows:
         codes = available_populations(filters)
+        names = {row["code"].upper(): row for row in list_populations()}
+        asked = names.get(poblacion.strip().upper(), {}).get("name") or poblacion
+        labels = population_labels([names.get(code.upper(), {"code": code}) for code in codes])
         notes.append(
-            f"La población {poblacion} no tiene frecuencias para esta variante. "
-            + (f"Poblaciones con datos: {', '.join(codes)}." if codes
+            f"La población {asked} no tiene frecuencias para esta variante. "
+            + (f"Poblaciones con datos: {'; '.join(labels)}." if labels
                else "Ninguna población tiene datos para esta variante.")
         )
 
@@ -1283,7 +1288,26 @@ def population_aliases():
         if row["code"].upper().startswith("SYN_CHL"):
             words.update(["chile", "chilen"])
         aliases[row["code"].upper()] = words
+        # Las notas nombran las poblaciones por su nombre y las herramientas
+        # lo aceptan: el modelo puede pasarlo en vez del código.
+        if row.get("name"):
+            aliases[row["name"].upper()] = words
     return aliases
+
+
+@lru_cache(maxsize=1)
+def population_offer():
+    """Resumen de las poblaciones de la base para una respuesta al usuario.
+
+    Antes se listaban todos los códigos ("1000G, GNOMAD_GENOMES, KOREAN…"),
+    que el usuario no entiende y que crecerán con la base oficial (revisión
+    manual de pv3-base, V3-L-006).
+    """
+
+    summary = population_summary(population_catalog())
+    if not summary:
+        return "Si quieres, te muestro las poblaciones disponibles."
+    return f"Hay frecuencias de estas poblaciones: {summary}. Si quieres, te muestro la lista completa."
 
 
 def population_mentioned(code, user_texts):
@@ -1372,8 +1396,8 @@ def check_population(tool_call, user_texts):
             else ["poblacion_a", "poblacion_b"]
         missing = [args[key] for key in keys
                    if args.get(key) and not population_mentioned(args[key], user_texts)]
-        codes = ", ".join(sorted(population_aliases()))
         group = unrecognized_group(user_texts) if missing else None
+        offer = population_offer() if missing else ""
     except psycopg.Error:
         logger.warning("No se pudo revisar la población pedida", exc_info=True)
         return tool_call, None, None
@@ -1385,7 +1409,7 @@ def check_population(tool_call, user_texts):
             f"Llamada no ejecutada: el usuario pidió un grupo ('{group}') que no es una "
             "población de la base. Responde solo esto, sin datos de la variante: «GenomIA no "
             "tiene una población que corresponda al grupo que pides, así que no tengo su "
-            f"frecuencia en ese grupo. Las poblaciones disponibles son: {codes}.»"
+            f"frecuencia en ese grupo. {offer}»"
         )
         return tool_call, note, empty
     if tool_call["name"] == "consultar_frecuencia_poblacional":
@@ -1397,7 +1421,7 @@ def check_population(tool_call, user_texts):
         return changed, note, None
     note = (
         f"No se comparó: el usuario no nombró la población {', '.join(missing)}. Pregúntale "
-        f"con qué poblaciones quiere comparar; las de la base son: {codes}."
+        f"con qué poblaciones quiere comparar. {offer}"
     )
     return tool_call, note, empty
 
@@ -1531,6 +1555,77 @@ def keep_protein_change(payload, query):
     return {**payload, "evidence": kept}
 
 
+# Fármaco nombrado en la pregunta: "respuesta a la fenitoína", "metabolismo
+# del tramadol", "sensibilidad a los anticoagulantes". Sobre texto
+# normalizado (minúsculas, sin tildes).
+DRUG_MENTION = re.compile(
+    r"\b(?:(?:respuestas?|respond\w+|sensib\w+|resisten\w+|reaccion(?:es)?|intoleran\w+|"
+    r"tolerancia|toxicidad)\s+(?:a|al|con|de|del|por)|(?:metabolismo|metabolizan?|dosis|"
+    r"eficacia|efecto|efectos)\s+(?:a|de|del))\s+(?:(?:el|la|los|las)\s+)?"
+    r"(?:(?:farmaco|medicamento|remedio)s?\s+)?([a-z][a-z0-9-]{3,})"
+)
+# Palabras que piden fármacos en general, no uno concreto.
+GENERIC_DRUG_WORDS = {
+    "farmaco", "farmacos", "medicamento", "medicamentos", "remedio", "remedios", "droga",
+    "drogas", "tratamiento", "tratamientos", "terapia", "terapias", "medicina", "medicinas",
+    "algun", "alguno", "alguna", "algunos", "algunas", "ciertos", "ciertas", "distintos",
+    "diferentes", "diversos", "otros", "otras", "estos", "estas", "esos", "esas", "cada",
+    "todos", "todas", "varios", "varias", "genes", "variantes", "variante", "esta", "este",
+    "para", "segun", "como", "cual", "cuales", "base", "genomia",
+}
+
+
+def named_drug(query):
+    """Fármaco (o clase) concreto que nombra la pregunta, o ``None``."""
+
+    for match in DRUG_MENTION.finditer(normalize_text(query or "")):
+        if match.group(1) not in GENERIC_DRUG_WORDS:
+            return match.group(1)
+    return None
+
+
+def add_named_drug(tool_call, query):
+    """Agrega el fármaco que el usuario nombró y la llamada omitió.
+
+    En "¿Qué variantes tienen anotada respuesta a la fenitoína?" el modelo
+    filtró solo por ``drug-response`` y presentó las primeras variantes de
+    respuesta a cualquier fármaco como si fueran de la fenitoína, aunque la
+    base tiene «Phenytoin response» en otras dos (pv3-base V3-B-004). La
+    llamada se cambia por una búsqueda con ese fármaco en ``condicion``; la
+    herramienta ya encuentra el nombre en inglés por vectores
+    (``best_condition``) y, si no lo hay, lo dice y sugiere parecidos. Se
+    quita la significancia porque la condición ya es la respuesta al fármaco.
+
+    Solo actúa si la llamada filtra por ``drug-response`` y nada más; el
+    modelo a veces lo repite en ``condicion``, que así no nombra un fármaco.
+    Devuelve ``(llamada, nota)``; nota ``None`` si no cambia.
+    """
+
+    args = tool_call.get("args") or {}
+    if tool_call["name"] != "buscar_estructuradamente":
+        return tool_call, None
+    significance, condition = (
+        re.sub(r"[^a-z]+", "-", str(args.get(key) or "").strip().lower())
+        for key in ("significancia_clinica", "condicion")
+    )
+    if "drug-response" not in (significance, condition) or any(
+        value not in ("", "drug-response") for value in (significance, condition)
+    ) or any(args.get(key) for key in ("identificador", "gen", "consecuencia")):
+        return tool_call, None
+    drug = named_drug(query)
+    if not drug:
+        return tool_call, None
+    kept = {key: value for key, value in args.items()
+            if key not in ("significancia_clinica", "consulta")}
+    note = (
+        f"El usuario pidió un fármaco concreto ('{drug}') y la búsqueda no lo incluía: se buscó "
+        "por ese fármaco. Responde solo con variantes cuyas condiciones lo nombren. Si no hay "
+        "resultados y ninguna condición sugerida corresponde a ese fármaco, dile que GenomIA no "
+        "tiene variantes con respuesta anotada a él y no muestres las de otros."
+    )
+    return {**tool_call, "args": {**kept, "condicion": drug}}, note
+
+
 # Un estudio concreto citado por el usuario: "Muñoz et al. 2020", "el
 # estudio de Rojas 2018". Exige "et al." o un apellido con año, para no
 # capturar "un trabajo del colegio".
@@ -1543,7 +1638,7 @@ CITED_STUDY = re.compile(
 )
 
 
-def cited_study_note(query):
+def cited_study_note(query, tool_name=None, payload=None):
     """Nota para un turno en que el usuario cita un estudio concreto; o None.
 
     En "que encontro el estudio de Muñoz et al. 2020 sobre PNPLA3 en
@@ -1552,13 +1647,32 @@ def cited_study_note(query):
     de PubMed no traen autores, así que el asistente no puede confirmar un
     estudio por su autor: la nota se agrega al resultado de cada herramienta
     del turno.
+
+    Si el resultado son datos de GenomIA (no artículos), la nota da la frase
+    que debe decir: no encontró el estudio y ofrece los datos, en vez de una
+    ficha que el usuario no pidió (revisión manual de pv3-base, V3-L-005).
     """
 
     match = CITED_STUDY.search(query or "")
     if not match:
         return None
+    study = match.group(0).strip()
+    filters = (payload or {}).get("filters") or {}
+    subject = next(
+        (filters[key] for key in ("rs_id", "identifier", "gene", "condition") if filters.get(key)),
+        None,
+    )
+    if tool_name and tool_name != "buscar_en_internet" and subject and payload.get("evidence"):
+        return (
+            f"El usuario cita un estudio concreto («{study}») y estas evidencias son datos de "
+            "GenomIA, no de ese estudio: no le atribuyas ningún resultado. Si solo preguntó por "
+            f"el estudio, responde solo esto, sin mostrar los datos: «No encontré ese estudio ({study}), "
+            f"así que no puedo decirte qué concluyó. GenomIA sí tiene información sobre {subject}. "
+            "¿Quieres que te la muestre?» Si además pidió datos de GenomIA, dáselos aclarando "
+            "que no son del estudio."
+        )
     return (
-        f"El usuario cita un estudio concreto («{match.group(0).strip()}»). Las evidencias no "
+        f"El usuario cita un estudio concreto («{study}»). Las evidencias no "
         "traen autores, así que no puedes confirmar que ese estudio exista ni qué encontró: "
         "dile que no encontraste ese estudio y no le atribuyas ningún resultado (tampoco datos "
         "de GenomIA). Si hay artículos relacionados en las evidencias, preséntalos como otros "
@@ -1706,7 +1820,8 @@ def render_tool_result(tool_name, payload, delivered, omitted, glossary=()):
         lines.append(
             "Definiciones de Sequence Ontology de las consecuencias anteriores "
             "(si explicas qué significa una consecuencia, copia la definición "
-            "textual en inglés entre comillas y cítala):"
+            "tal como aparece aquí, entre comillas, y cítala; si está en español, no la "
+            "pases al inglés):"
         )
         lines.extend(f"[{item['id']}] {item['content']}" for item in glossary)
 
@@ -2003,8 +2118,7 @@ def stream_answer(query, session, extra=None):
         # Mensajes del usuario de la conversación, para revisar la población
         # que pide el modelo (check_population).
         user_texts = user_messages(session)
-        study_note = cited_study_note(query)
-        if study_note:
+        if cited_study_note(query):
             record["cited_study"] = True
 
         # Guardia de entrada: respuesta fija sin llamar al LLM (input_guard.py).
@@ -2125,6 +2239,14 @@ def stream_answer(query, session, extra=None):
                         population_note = " ".join(
                             note for note in (population_note, identifier_note) if note
                         )
+                if skipped_payload is None:
+                    executed_call, drug_note = add_named_drug(executed_call, query)
+                    if drug_note:
+                        call_record["added_condition"] = executed_call["args"]["condicion"]
+                        call_record["args"] = executed_call["args"]
+                        population_note = " ".join(
+                            note for note in (population_note, drug_note) if note
+                        )
                 signature = call_signature(executed_call)
 
                 if signature in seen_calls:
@@ -2149,6 +2271,7 @@ def stream_answer(query, session, extra=None):
                     payload = gene_condition_fallback(executed_call, payload, query)
                     if payload.get("condition_match"):
                         call_record["condition_match"] = payload["condition_match"]
+                    study_note = cited_study_note(query, executed_call["name"], payload)
                     extra_notes = [
                         note for note in (redirect_note, population_note, study_note) if note
                     ]

@@ -984,7 +984,7 @@ class PopulationNoteTests(unittest.TestCase):
                 {"consulta": "rs1", "poblacion": "CHL"},
             ))
 
-        self.assertIn("TST_NORTH, TST_SOUTH", result["notes"][0])
+        self.assertIn("Synthetic North; Synthetic South", result["notes"][0])
         rendered = rag.render_tool_result("x", result, [], 0)
         self.assertIn("Nota: La población CHL", rendered)
 

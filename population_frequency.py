@@ -85,6 +85,49 @@ def population_catalog():
             return cur.fetchall()
 
 
+def population_labels(rows):
+    """Nombres legibles de poblaciones, agrupados por cohorte.
+
+    ``rows`` son filas del catálogo (``code``, ``name``). Los nombres "X - Y"
+    se juntan: "Cohorte chilena sintética (Centro, Norte, Sur, Total)". Los
+    códigos (SYN_CHL_CENTRO) no le dicen nada al usuario.
+    """
+
+    groups = {}
+    for row in rows:
+        name = row.get("name") or row["code"]
+        base, separator, part = name.partition(" - ")
+        parts = groups.setdefault(base.strip(), [])
+        if separator and part.strip() not in parts:
+            parts.append(part.strip())
+    return [f"{base} ({', '.join(parts)})" if parts else base for base, parts in groups.items()]
+
+
+def population_summary(rows, others=3):
+    """Frase corta sobre las poblaciones de la base, sin listarlas todas.
+
+    Nombra la cohorte interna con más variantes (con sus subgrupos) y las
+    ``others`` poblaciones externas con más variantes. ``rows`` es
+    ``population_catalog()``; sin datos publicados, una población no cuenta.
+    """
+
+    def coverage(row):
+        return -(row.get("variants_with_frequency") or 0)
+
+    rows = sorted((row for row in rows if row.get("variants_with_frequency")), key=coverage)
+    internal = [row for row in rows if row.get("is_internal") and not row.get("is_masked")]
+    external = [row for row in rows if not row.get("is_internal")]
+    named = []
+    if internal:
+        root = internal[0].get("parent_code") or internal[0]["code"]
+        family = [row for row in internal if root in (row["code"], row.get("parent_code"))]
+        named += population_labels(sorted(family, key=lambda row: row["code"]))
+    if external:
+        shown = ", ".join(population_labels(external[:others]))
+        named.append(f"otras, como {shown}" if named else shown)
+    return " y ".join(named)
+
+
 def available_populations(filters):
     """Códigos de población con frecuencias para las variantes filtradas."""
 

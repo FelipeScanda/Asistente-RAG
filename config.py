@@ -131,6 +131,11 @@ SO_GLOSSARY_PATH = os.getenv(
     "GENOMIA_SO_GLOSSARY_PATH",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "seeds", "so_variant_terms.json"),
 )
+# Traducciones al español de las definiciones más usadas (hechas a mano).
+SO_TRANSLATIONS_PATH = os.getenv(
+    "GENOMIA_SO_TRANSLATIONS_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "seeds", "so_definitions_es.json"),
+)
 
 # Glosario de conceptos (scripts/build_concept_glossary.py) y su búsqueda
 # (concept_search.py; la usa la herramienta definir_concepto).

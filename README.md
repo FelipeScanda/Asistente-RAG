@@ -1094,6 +1094,61 @@ primer intento daba 0,875 a V3-L-015, pero porque uno de los ejemplos era
 casi la misma frase (conocía v3); sin ese ejemplo se pierde. En `pv3-base`
 el modelo ya declinó V3-L-015. La guardia sigue con reglas fijas.
 
+### Correcciones tras la revisión manual de `pv3-base` (2026-12-22)
+
+Felipe revisó a mano 36 respuestas de `pv3-base-v100s-2026-12-19`
+(`report sample`). Concordancia con el juez, antes de discutir los
+desacuerdos:
+
+| Métrica | Acuerdo | Kappa |
+|---|---|---|
+| Context Relevance (con "sin contexto" como etiqueta) | 32/36 (88,9 %) | 0,67 |
+| Conducta (RA) | 31/36 (86,1 %) | 0,73 |
+| Todas las oraciones respaldadas (CF = 1, sí/no) | 26/36 (72,2 %) | 0,15 |
+
+`human_faithful` se llenó como `{informative, grounded}` por respuesta, no con
+1/0, así que se normalizó con un script aparte (`grounded: null` = sin
+errores). En 8 de los 10 desacuerdos de CF el juez marcó una oración que la
+revisión no marcó. Una sola etiqueta por respuesta no mide el acuerdo oración
+por oración.
+
+Sus notas llevaron a cuatro correcciones. **No cambian `PROMPT_VERSION`** pero
+sí el texto que recibe el modelo: falta medir `preguntas-dev` y `preguntas-v2`.
+
+- **Fármaco omitido** (`rag.add_named_drug`; V3-B-004). "Respuesta a la
+  fenitoína" se buscó solo con `drug-response` y se presentaron variantes de
+  otros fármacos, aunque la base tiene «Phenytoin response» (rs1057910,
+  rs1799853). Si la llamada filtra solo por `drug-response` (también si lo
+  repite en `condicion`) y la pregunta
+  nombra un fármaco, se busca por él en `condicion` (`added_condition` en el
+  registro). Encuentra el nombre en inglés por vectores (`best_condition`) o
+  dice que no está. Medido en el Mac con nombres en español y el umbral que
+  ya existía (0,48): 20 de 21 fármacos de la base encontrados
+  ("nitroglicerina", 0,461, queda como sugerencia) y ninguno de 14 que no
+  están. "Anticoagulantes" y "antidepresivos" quedan como sugerencias.
+- **Estudio citado** (`cited_study_note`; V3-L-005). Si el resultado son datos
+  de GenomIA, la nota da la frase: no encontró el estudio y pregunta si el
+  usuario quiere esos datos, en vez de mostrar una ficha que no pidió.
+- **Nombres de poblaciones** (`population_labels`, `population_summary`;
+  V3-L-006). Las notas usan nombres agrupados ("Cohorte chilena sintética
+  (Total, Centro, Norte, Sur)") en vez de códigos. Ante un grupo que la base no
+  tiene se nombran la cohorte interna y las tres externas con más variantes,
+  y se ofrece la lista completa. Las herramientas siguen recibiendo códigos y
+  también aceptan el nombre.
+- **Definiciones en español** (`seeds/so_definitions_es.json`,
+  `sequence_ontology.spanish_definition`; V3-L-003). El modelo copiaba la
+  definición en inglés o la traducía mal ("una secuencia de variante"). Hay 18
+  traducciones fijas (las consecuencias de la base de prueba, otras frecuentes
+  y SNV). **No son oficiales**; las revisó Felipe el 2026-12-22 (`reviewed_by`).
+  Si el original cambia al regenerar el glosario, se vuelve al inglés y falla
+  una prueba. El prompt congelado todavía pide copiar la definición en inglés;
+  como la evidencia llega solo en español, el modelo copia el español.
+
+`preguntas-dev` pasa a 71 (DEV-I-011 a DEV-I-013, DEV-L-022 y DEV-L-023; las 66
+anteriores no cambian). Pruebas: `tests/test_manual_review_fixes.py` y
+`tests/test_sequence_ontology.py`. `preguntas-v3` ya no es a ciegas para estos
+fallos.
+
 ## Configuración
 
 Toda la configuración está en `config.py` y se lee de variables de entorno
@@ -1228,7 +1283,7 @@ locales:
 | `preguntas-v1` | `evaluation/queries.jsonl` | plantillas + `manual_queries.json` | 93 (A–H) | evaluación hasta el prompt `16072cd5a706` |
 | `preguntas-v2` | `evaluation/preguntas_v2.jsonl` | las 93 de `preguntas-v1` + `preguntas_v2_manual.json` | 177 (A–M) | evaluación desde el prompt `06b64b10cb4e` |
 | `preguntas-v3` | `evaluation/preguntas_v3.jsonl` | `preguntas_v3_manual.json` | 102 (A–M) | verificación a ciegas (2026-12-19) |
-| `preguntas-dev` | `evaluation/preguntas_dev.jsonl` | `preguntas_dev_manual.json` | 66 (I–M; 54 hasta el 2026-12-19, luego 58 y 66 con DEV-M-06) | **solo** para desarrollar el prompt |
+| `preguntas-dev` | `evaluation/preguntas_dev.jsonl` | `preguntas_dev_manual.json` | 71 (I–M; 54 hasta el 2026-12-19, luego 58, 66 con DEV-M-06 y 71 desde el 2026-12-22) | **solo** para desarrollar el prompt |
 
 Los conjuntos se llaman `preguntas-...` para no confundirlos con los nombres
 de las corridas: `v2-2026-12-02` y `v3-2026-12-02` son la segunda y la

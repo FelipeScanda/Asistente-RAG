@@ -10,7 +10,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from build_so_glossary import build_glossary, parse_obo  # noqa: E402
 from evidence import ontology_evidence  # noqa: E402
-from sequence_ontology import glossary_for, lookup_term, parent_definitions, term_key  # noqa: E402
+from sequence_ontology import (  # noqa: E402
+    glossary_for, load_translations, lookup_term, parent_definitions, spanish_definition, term_key,
+)
 
 
 OBO = r'''format-version: 1.2
@@ -134,7 +136,7 @@ class OntologyEvidenceTests(unittest.TestCase):
         terms, _, version = lookup_term("missense")
         evidence = ontology_evidence(terms[0], parent_definitions(terms[0]), version)
         self.assertEqual(evidence["key"], "so:SO:0001583")
-        self.assertIn(f'"{terms[0]["definition"]}"', evidence["content"])
+        self.assertIn(f'"{spanish_definition(terms[0])}"', evidence["content"])
         self.assertIn("nonsynonymous_variant (SO:0001992)", evidence["content"])
         self.assertEqual(evidence["url"], "https://purl.obolibrary.org/obo/SO_0001583")
         self.assertIn("Sequence Ontology", evidence["citation"])
@@ -142,10 +144,23 @@ class OntologyEvidenceTests(unittest.TestCase):
     def test_compact_evidence_keeps_only_definition(self):
         terms, _, version = lookup_term("missense")
         evidence = ontology_evidence(terms[0], parent_definitions(terms[0]), version, compact=True)
-        self.assertIn(f'"{terms[0]["definition"]}"', evidence["content"])
+        self.assertIn(f'"{spanish_definition(terms[0])}"', evidence["content"])
         self.assertNotIn("nonsynonymous_variant", evidence["content"])
         self.assertEqual(evidence["key"], "so:SO:0001583")
 
+    def test_every_translation_matches_the_current_original(self):
+        # Si el glosario se regenera y una definición cambia, hay que
+        # volver a traducirla: mientras tanto se usa el inglés.
+        self.assertTrue(load_translations())
+        for term_id in load_translations():
+            with self.subTest(term_id=term_id):
+                self.assertTrue(spanish_definition(lookup_term(term_id)[0][0]))
+
+    def test_changed_or_missing_translation_falls_back_to_english(self):
+        term = dict(lookup_term("missense")[0][0], definition="A new definition.")
+        self.assertIsNone(spanish_definition(term))
+        content = ontology_evidence(term, [], "1", compact=True)["content"]
+        self.assertIn('en inglés: "A new definition."', content)
 
 
 if __name__ == "__main__":

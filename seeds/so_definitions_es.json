@@ -1,0 +1,115 @@
+{
+  "description": "Traducciones al español de definiciones de Sequence Ontology (CC BY 4.0) hechas para Genomin; no son oficiales. 'definition' es el original traducido: si cambia en el glosario, la traducción deja de usarse.",
+  "so_version": "2026-08-07",
+  "reviewed_by": "Felipe Scanda (2026-12-22)",
+  "terms": [
+    {
+      "id": "SO:0001624",
+      "name": "3_prime_UTR_variant",
+      "definition": "A UTR variant of the 3' UTR.",
+      "definition_es": "Una variante UTR de la región 3' UTR."
+    },
+    {
+      "id": "SO:0001623",
+      "name": "5_prime_UTR_variant",
+      "definition": "A UTR variant of the 5' UTR.",
+      "definition_es": "Una variante UTR de la región 5' UTR."
+    },
+    {
+      "id": "SO:0001589",
+      "name": "frameshift_variant",
+      "definition": "A sequence variant which causes a disruption of the translational reading frame, because the number of nucleotides inserted or deleted is not a multiple of three.",
+      "definition_es": "Una variante de secuencia que causa una alteración del marco de lectura de la traducción, porque el número de nucleótidos insertados o eliminados no es múltiplo de tres."
+    },
+    {
+      "id": "SO:0001822",
+      "name": "inframe_deletion",
+      "definition": "An inframe non synonymous variant that deletes bases from the coding sequence.",
+      "definition_es": "Una variante no sinónima, que conserva el marco de lectura, que elimina bases de la secuencia codificante."
+    },
+    {
+      "id": "SO:0001821",
+      "name": "inframe_insertion",
+      "definition": "An inframe non synonymous variant that inserts bases into in the coding sequence.",
+      "definition_es": "Una variante no sinónima, que conserva el marco de lectura, que inserta bases en la secuencia codificante."
+    },
+    {
+      "id": "SO:0001627",
+      "name": "intron_variant",
+      "definition": "A transcript variant occurring within an intron.",
+      "definition_es": "Una variante de transcrito que ocurre dentro de un intrón."
+    },
+    {
+      "id": "SO:0001583",
+      "name": "missense_variant",
+      "definition": "A sequence variant, that changes one or more bases, resulting in a different amino acid sequence but where the length is preserved.",
+      "definition_es": "Una variante de secuencia que cambia una o más bases y da como resultado una secuencia de aminoácidos diferente, pero en la que se conserva la longitud."
+    },
+    {
+      "id": "SO:0001619",
+      "name": "non_coding_transcript_variant",
+      "definition": "A transcript variant of a non coding RNA gene.",
+      "definition_es": "Una variante de transcrito de un gen de ARN no codificante."
+    },
+    {
+      "id": "SO:0001575",
+      "name": "splice_donor_variant",
+      "definition": "A splice variant that changes the 2 base pair region at the 5' end of an intron.",
+      "definition_es": "Una variante de empalme (splicing) que cambia la región de 2 pares de bases del extremo 5' de un intrón."
+    },
+    {
+      "id": "SO:0001574",
+      "name": "splice_acceptor_variant",
+      "definition": "A splice variant that changes the 2 base region at the 3' end of an intron.",
+      "definition_es": "Una variante de empalme (splicing) que cambia la región de 2 bases del extremo 3' de un intrón."
+    },
+    {
+      "id": "SO:0001587",
+      "name": "stop_gained",
+      "definition": "A sequence variant whereby at least one base of a codon is changed, resulting in a premature stop codon, leading to a shortened polypeptide.",
+      "definition_es": "Una variante de secuencia en la que cambia al menos una base de un codón, lo que da como resultado un codón de término prematuro y lleva a un polipéptido acortado."
+    },
+    {
+      "id": "SO:0001578",
+      "name": "stop_lost",
+      "definition": "A sequence variant where at least one base of the terminator codon (stop) is changed, resulting in an elongated transcript.",
+      "definition_es": "Una variante de secuencia en la que cambia al menos una base del codón de término (stop), lo que da como resultado un transcrito alargado."
+    },
+    {
+      "id": "SO:0002012",
+      "name": "start_lost",
+      "definition": "A codon variant that changes at least one base of the canonical start codon.",
+      "definition_es": "Una variante de codón que cambia al menos una base del codón de inicio canónico."
+    },
+    {
+      "id": "SO:0001819",
+      "name": "synonymous_variant",
+      "definition": "A sequence variant where there is no resulting change to the encoded amino acid.",
+      "definition_es": "Una variante de secuencia en la que no hay un cambio resultante en el aminoácido codificado."
+    },
+    {
+      "id": "SO:0001986",
+      "name": "upstream_transcript_variant",
+      "definition": "A feature variant, where the alteration occurs upstream of the transcript TSS.",
+      "definition_es": "Una variante de elemento genómico (feature) en la que la alteración ocurre corriente arriba del sitio de inicio de la transcripción (TSS) del transcrito."
+    },
+    {
+      "id": "SO:0001987",
+      "name": "downstream_transcript_variant",
+      "definition": "A feature variant, where the alteration occurs downstream of the transcript termination site.",
+      "definition_es": "Una variante de elemento genómico (feature) en la que la alteración ocurre corriente abajo del sitio de término del transcrito."
+    },
+    {
+      "id": "SO:0001580",
+      "name": "coding_sequence_variant",
+      "definition": "A sequence variant that changes the coding sequence.",
+      "definition_es": "Una variante de secuencia que cambia la secuencia codificante."
+    },
+    {
+      "id": "SO:0001483",
+      "name": "SNV",
+      "definition": "SNVs are single nucleotide positions in genomic DNA at which different sequence alternatives exist.",
+      "definition_es": "Los SNV son posiciones de un solo nucleótido en el ADN genómico en las que existen distintas alternativas de secuencia."
+    }
+  ]
+}

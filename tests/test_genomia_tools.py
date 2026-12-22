@@ -313,8 +313,8 @@ class NewToolTests(unittest.TestCase):
                 "consultar_frecuencia_poblacional", {"identificador": "rs671", "poblacion": "SYN_CHL_SUR"},
             ))
         self.assertEqual(payload["notes"], [
-            "La población SYN_CHL_SUR no tiene frecuencias para esta variante. "
-            "Poblaciones con datos: SYN_CHL."
+            "La población Cohorte chilena sintética - Sur no tiene frecuencias para esta variante. "
+            "Poblaciones con datos: Cohorte chilena sintética (Total)."
         ])
 
     def test_compare_tool_reports_missing_variant(self):
@@ -463,7 +463,7 @@ class NewToolIntegrationTests(unittest.TestCase):
             {"consulta": "¿Y en el sur?", "identificador": "rs671", "poblacion": "SYN_CHL_SUR"},
         ))
         self.assertEqual(payload["evidence"], [])
-        self.assertIn("SYN_CHL_CENTRO", payload["notes"][0])
+        self.assertIn("Cohorte chilena sintética (Total, Centro, Norte)", payload["notes"][0])
         self.assertNotIn("SYN_CHL_SUR,", payload["notes"][0])
 
     def test_evidence_label_finds_frequencies(self):
