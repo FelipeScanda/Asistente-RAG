@@ -1224,7 +1224,7 @@ F1 de la abstención, total: 100 % en ambas. **Cumple el criterio** (RA y F1
   los anteriores de Opus 5.5.
 
 **SNV y alelos** (2026-12-22; no cambia `PROMPT_VERSION`, sí el texto que
-recibe el modelo; medido en `preguntas-dev`, **falta `preguntas-v2`**).
+recibe el modelo; medido en `preguntas-dev` y `preguntas-v2`).
 
 - **SNV definido como missense.** La definición de SNV llegaba bajo el título
   "de las consecuencias anteriores", aunque es un tipo de variante. Ahora el
@@ -1281,6 +1281,35 @@ nuevos; 0 errores; 41 de 71 respuestas idénticas a `pdev-revision`):
   puntos de la baja). Ninguna de esas frases cruza alelos.
 - Queda un desliz en DEV-M-06-T1: escribe "posición 530" en vez de 534 para el
   alelo G, con el cambio p.R534P bien escrito.
+
+**Medido en `preguntas-v2`** (`pv2-alelos-v100s-2026-12-22`, V100S, CUDA
+confirmado; 87 juicios reutilizados y 90 nuevos; 0 errores; media 8,2 s):
+
+| Subconjunto | Corrida | CR | CF | RA | F1 abst. |
+|---|---|---|---|---|---|
+| 93 de v1 | `pv2-revision` | 100 % | 96,0 % | 100 % | 100 % |
+| 93 de v1 | `pv2-alelos` | 100 % | 95,9 % | 100 % | 100 % |
+| 84 nuevas | `pv2-revision` | 95,7 % | 90,1 % | 100 % | 100 % |
+| 84 nuevas | `pv2-alelos` | 95,7 % | 89,1 % | 100 % | 100 % |
+| Total | `pv2-revision` | 98,0 % | 93,2 % | 100 % | 100 % |
+| Total | `pv2-alelos` | 98,0 % | 92,7 % | 100 % | 100 % |
+
+- **Cumple el criterio en las 93 de v1.** La baja total (0,5 puntos) está en las
+  nuevas y son datos de memoria en respuestas que cambiaron de texto (I-003,
+  I-012, D-004, M-02-T1).
+- **SNV definido como missense: de 4 respuestas a 0** (H-01-T1, I-001, I-010 y
+  M-07-T1). En H-01-T1 el modelo repitió el error y lo arregló
+  `fix_snv_definition`; en las otras tres bastó con el texto nuevo.
+- **I-014 (rs1042522)** ya no recibe la ficha cortada ni toma el cambio de otro
+  alelo, pero ahora dice "benign (no patogénica)" y omite que el mismo alelo
+  también figura como pathogenic. Omitir una de varias significancias ya pasaba
+  antes (B-010, L-018, L-023); esta es la más seria, porque cambia el sentido.
+- **Queda un cruce de alelos en B-008:** escribe `c.499G>A (p.E167*)`, cuando
+  p.E167* es de `c.499G>T`. La causa probable es el título de la ficha, que
+  nombra solo el cambio del alelo canónico. No es nuevo: está igual en
+  `v3-2026-12-02`, `cluster-v100s-2026-12-12` y `pv2-base`. El detector no lo
+  encontraba porque buscaba "alelo X" junto al cambio proteico.
+- I-010 repite el desliz de "posición 530" en rs6025 (antes escribía 531).
 
 Pruebas: `tests/test_tool_output_fixes.py` (`SnvDefinitionTests`,
 `AlleleTests`).
