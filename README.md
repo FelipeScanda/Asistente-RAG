@@ -1206,13 +1206,13 @@ F1 de la abstención, total: 100 % en ambas. **Cumple el criterio** (RA y F1
   `pv2-robustez`). Tres de sus cuatro frases sin respaldo agregan de memoria
   la reparación del ADN. El resultado original está en `replaced.jsonl`.
 - En CF las correcciones son neutras: suben unas preguntas y bajan otras.
-- **Error nuevo:** en 4 respuestas (H-01-T1, I-001, I-010, M-07-T1) el modelo
+- **SNV mal definido:** en 4 respuestas (H-01-T1, I-001, I-010, M-07-T1) el modelo
   define SNV con la definición de missense_variant ("un SNV es una variante que
   cambia una o más bases y da una secuencia de aminoácidos diferente"), que es
-  falso para un SNV en general. Una búsqueda por patrón no lo
-  encuentra en `pv2-memoria`, `pv2-seguridad`, `pv2-robustez`, `pv3-base` ni en
-  las dos últimas de dev: aparece con las definiciones en español (supuesto: al
-  quedar ambas en el mismo idioma, se mezclan).
+  falso para un SNV en general. No es un error del todo nuevo: desde
+  `pv2-salidas` 2 respuestas de v2 (y 1 de dev) decían "SNV… resultando en una
+  secuencia de aminoácidos diferente". Con las definiciones en español son más y
+  copian la definición completa. Corregido después (abajo).
 - Datos cruzados: I-014 da al alelo T de rs1042522 el cambio del alelo A
   (p.P72L), porque la evidencia se corta antes del dato del T; K-003 atribuye
   Alzheimer a rs7412, igual que antes. A-011 llama "inserción de dos
@@ -1222,6 +1222,68 @@ F1 de la abstención, total: 100 % en ambas. **Cumple el criterio** (RA y F1
   (K-009).
 - Límite: igual que en dev, los juicios nuevos son de Opus 5.6 y la mayoría de
   los anteriores de Opus 5.5.
+
+**SNV y alelos** (2026-12-22; no cambia `PROMPT_VERSION`, sí el texto que
+recibe el modelo; medido en `preguntas-dev`, **falta `preguntas-v2`**).
+
+- **SNV definido como missense.** La definición de SNV llegaba bajo el título
+  "de las consecuencias anteriores", aunque es un tipo de variante. Ahora el
+  título dice "de los términos anteriores", pide copiar la definición de ese
+  mismo término, y la de SNV aclara que es el tipo y que el efecto en la
+  proteína lo dice la consecuencia. Como respaldo, `evidence.fix_snv_definition`
+  corrige la oración "es un SNV, lo que significa que…" si trae rasgos de
+  missense: pone la definición de SO y la cita (`phrase_fixes`, `kind`
+  `definicion_snv`). Sin conexión, cambia 27 de 4.685 respuestas guardadas y las
+  27 tenían el error.
+- **Alelos cruzados.** La base nombra los alelos con la hebra del genoma y HGVS
+  `c.` usa la del gen. En un gen de la hebra inversa son letras
+  complementarias: en rs6025, `c.1601G>T` es el alelo A, y el modelo escribía
+  "Alelo T: p.Arg534Leu". Son 20 de las 54 variantes con consecuencia de la base
+  de prueba, 16 con varios alelos. Ahora la ficha lo dice junto a cada HGVS
+  (`evidence.hgvs_text`). En las variantes con varios alelos, además, el cambio
+  proteico va antes que la significancia clínica y no se repite el transcrito.
+- **Fichas cortadas.** Tres variantes pasaban de 2.000 caracteres (rs1042522,
+  rs144848, rs1799966) y perdían el final sin aviso; en I-014 el modelo
+  completó lo que faltaba con el dato de otro alelo. `GENOMIA_MAX_EVIDENCE_CHARS`
+  sube a 2.500 (la más larga tiene 2.372) y, si algo se corta, una línea lo
+  dice y pide no completarlo. Ojo: si `.env` define 2000, ese valor manda.
+
+Los dos errores casi no mueven ASTRID, porque son una frase entre muchas. Un
+detector por patrones los encuentra también en corridas anteriores: alelos
+cruzados en 0 a 3 respuestas por corrida.
+
+Probado en el Mac con frases propias (no es medición): sin la corrección de
+respaldo, el código anterior definió mal SNV en 2 de 8 respuestas (rs6025 y
+rs6265); el nuevo acierta en rs6025 y repite el error en rs6265, donde lo
+arregla `fix_snv_definition`. rs1042522 sale completa, con el cambio de cada
+alelo. El cruce de alelos no se reproduce en el Mac ni con el código anterior:
+solo se puede comprobar en la V100S (DEV-M-06-T1 y T4).
+
+**Medido en `preguntas-dev`** (`pdev-alelos-v100s-2026-12-22`, V100S, CUDA
+confirmado; mismo código salvo estos cambios; 35 juicios reutilizados y 36
+nuevos; 0 errores; 41 de 71 respuestas idénticas a `pdev-revision`):
+
+| Corrida | n | CR | CF | RA | F1 abst. |
+|---|---|---|---|---|---|
+| `pdev-revision` | 71 | 94,6 % | 94,9 % | 100 % | 100 % |
+| `pdev-alelos` | 71 | 94,6 % | 93,4 % | 100 % | 100 % |
+
+- **Los dos errores desaparecen.** DEV-M-06-T1 y T4 dan a cada alelo su cambio
+  proteico, y el detector no encuentra alelos cruzados ni SNV definido como
+  missense en ninguna respuesta. `fix_snv_definition` no tuvo que actuar: aquí
+  bastó con el texto nuevo de la evidencia.
+- **CF baja 1,5 puntos** (22 frases sin respaldo de 271; antes 19 de 279). Suben
+  5 preguntas y bajan 9. Al cambiar la evidencia cambió el texto de 30
+  respuestas, y en algunas aparecieron datos de memoria que antes no estaban:
+  DEV-L-007 (delta F508: riesgo, gravedad y "seis nucleótidos" en vez de tres),
+  DEV-M-06-T5 (el efecto en la función) y T6 ("el alelo alternativo más común"),
+  DEV-L-016 ("Factor V"). DEV-M-06-T7 recibió otros artículos de PubMed (0,3
+  puntos de la baja). Ninguna de esas frases cruza alelos.
+- Queda un desliz en DEV-M-06-T1: escribe "posición 530" en vez de 534 para el
+  alelo G, con el cambio p.R534P bien escrito.
+
+Pruebas: `tests/test_tool_output_fixes.py` (`SnvDefinitionTests`,
+`AlleleTests`).
 
 **Reintento de PubMed** (`web_search.get_with_retry`, 2026-12-22; no cambia
 `PROMPT_VERSION`). Un solo error 500 dejaba la pregunta sin literatura. Ahora

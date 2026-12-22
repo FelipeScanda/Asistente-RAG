@@ -120,14 +120,41 @@ def protein_change_text(change):
     return f"{change} (p.{ref3}{position}{alt3}: {meaning})"
 
 
-def _annotation_text(annotation, include_allele=True):
-    """Describe una anotación mostrando solo los campos con valor."""
+COMPLEMENT = {"A": "T", "T": "A", "C": "G", "G": "C"}
+CODING_SUBSTITUTION = re.compile(r":[cn]\.\S*?[ACGT]>([ACGT])$")
 
+
+def hgvs_text(annotation):
+    """HGVS, avisando cuando sus letras no son las del alelo.
+
+    ``allele`` usa la hebra del genoma y la notación ``c.`` la del gen. En un
+    gen de la hebra inversa son letras complementarias: en rs6025, c.1601G>T
+    es el alelo A, y el modelo escribía "Alelo T: p.R534L", que es el cambio
+    de otro alelo (DEV-M-06-T1 y T4 de pdev-revision-v100s-2026-12-22).
+    """
+
+    hgvs, allele = annotation.get("hgvs"), annotation.get("allele")
+    match = CODING_SUBSTITUTION.search(hgvs or "")
+    if match and COMPLEMENT.get(allele) == match.group(1):
+        return f"{hgvs} (letras de la hebra del gen; en el genoma, alelo {allele})"
+    return hgvs
+
+
+def _annotation_text(annotation, include_allele=True, short=False):
+    """Describe una anotación mostrando solo los campos con valor.
+
+    ``short`` omite el transcrito si el HGVS ya lo nombra: en una variante con
+    varios alelos se repetía en cada uno y alargaba la ficha.
+    """
+
+    transcript = annotation.get("transcript_id")
+    if short and transcript and str(annotation.get("hgvs") or "").startswith(f"{transcript}:"):
+        transcript = None
     fields = [
         ("alelo", annotation.get("allele") if include_allele else None),
         ("gen", annotation.get("gene_symbol")),
-        ("transcrito", annotation.get("transcript_id")),
-        ("HGVS", annotation.get("hgvs")),
+        ("transcrito", transcript),
+        ("HGVS", hgvs_text(annotation)),
         ("cambio proteico", protein_change_text(annotation.get("protein_change"))),
         ("consecuencia", annotation.get("consequence")),
         ("significancia clínica", annotation.get("clinical_significance")),
@@ -210,6 +237,11 @@ def _annotation_lines(placements, annotations):
     Con una lista plana el modelo atribuía la significancia clínica de un
     alelo a otro; agrupar por alelo y decir cuándo un alelo no tiene
     significancia clínica deja explícito a qué alelo se refiere cada dato.
+
+    Con varios alelos, el cambio proteico va antes que la significancia
+    clínica: queda junto al nombre del alelo y, si la ficha se corta, no es lo
+    que se pierde (rs1042522, I-014 de pv2-revision-v100s-2026-12-22: sin el
+    cambio del alelo T, el modelo repitió el del alelo A).
     """
 
     alleles = _allele_order(placements, annotations)
@@ -219,7 +251,9 @@ def _annotation_lines(placements, annotations):
     lines = []
     for allele in alleles:
         own = [a for a in annotations if a.get("allele") == allele]
-        texts = [_annotation_text(a, include_allele=False) for a in own]
+        if multiallelic:
+            own.sort(key=lambda a: a.get("annotation_type") != "functional_consequence")
+        texts = [_annotation_text(a, include_allele=False, short=multiallelic) for a in own]
         if multiallelic and has_clinical and not any(a.get("clinical_significance") for a in own):
             texts.append("Sin anotación de significancia clínica para este alelo.")
         if texts:
@@ -609,8 +643,14 @@ def ontology_evidence(term, parents, version, compact=False):
 
     language, definition = quoted(term)
     if compact:
+        # SNV llega junto a las consecuencias y el modelo le ponía la definición
+        # de missense_variant (4 respuestas de pv2-revision-v100s-2026-12-22).
+        role = (
+            " (es el tipo de variante; el efecto en la proteína lo dice la consecuencia, no el tipo)"
+            if term["name"] == "SNV" else ""
+        )
         content = (
-            f"Definición de Sequence Ontology de {term['name']} ({term['id']}), "
+            f"Definición de Sequence Ontology de {term['name']} ({term['id']}){role}, "
             f'{language}: "{definition}" '
             f"Fuente: Sequence Ontology, versión {_value(version)}."
         )
@@ -691,6 +731,8 @@ class EvidenceRegistry:
 
             self.turn_chars += len(content)
             item = {**evidence, "content": content, "id": len(self.items) + 1}
+            if content != evidence["content"]:
+                item["truncated"] = True
             self.items.append(item)
             self.ids_by_key[item["key"]] = item["id"]
             delivered.append(item)
@@ -759,6 +801,50 @@ ONE_NUCLEOTIDE = re.compile(
     re.IGNORECASE,
 )
 SNV_MENTION = re.compile(r"\bSNVs?\b|single nucleotide|nucle[oó]tido [uú]nico", re.IGNORECASE)
+
+
+SNV_EXPLANATION = re.compile(
+    r"(?P<lead>,?\s*(?:lo\s+(?:que|cual)|que)\s+(?:significa|indica|quiere\s+decir)\s+que\s+)(?P<tail>.+)$"
+)
+# Rasgos de la definición de missense_variant, no de un SNV.
+PROTEIN_EFFECT = re.compile(
+    r"secuencia\s+de\s+(?:los\s+)?amino[aá]cidos|una\s+o\s+m[aá]s\s+bases|conserva\s+la\s+longitud",
+    re.IGNORECASE,
+)
+SNV_MEANING = "en una posición de un solo nucleótido del ADN genómico existen distintas alternativas de secuencia"
+
+
+def fix_snv_definition(text, snv_id):
+    """Corrige "es un SNV, lo que significa que cambia la secuencia de aminoácidos".
+
+    Un SNV es un cambio de una posición del ADN y puede no alterar la proteína;
+    lo que el modelo escribe es la definición de missense_variant. La
+    explicación se reemplaza por la de Sequence Ontology, citada con
+    ``snv_id`` (el número de esa evidencia). Sin esa evidencia no se toca nada.
+    Devuelve (texto, cambios), como ``fix_unsupported_phrases``.
+    """
+
+    changes = []
+    if snv_id is None:
+        return text, changes
+
+    def fix_sentence(match):
+        sentence = match.group(0)
+        body = sentence.rstrip()
+        explanation = SNV_EXPLANATION.search(body)
+        # "p." a final de oración es un cambio proteico partido (p.R534Q).
+        if not explanation or re.search(r"\bp\.$", body) or MISSENSE.search(body):
+            return sentence
+        if not SNV_MENTION.search(body[:explanation.start()]):
+            return sentence
+        if not PROTEIN_EFFECT.search(explanation["tail"]):
+            return sentence
+        end = "." if body.endswith(".") else ""
+        fixed = f"{body[:explanation.start()]}{explanation['lead']}{SNV_MEANING} [{snv_id}]{end}"
+        changes.append({"kind": "definicion_snv", "before": body.strip(), "after": fixed.strip()})
+        return fixed + sentence[len(body):]
+
+    return SENTENCE.sub(fix_sentence, text), changes
 
 
 def fix_unsupported_phrases(text, evidence_texts):

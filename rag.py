@@ -53,6 +53,7 @@ from evidence import (
     strip_urls,
     comparison_evidence,
     finalize_answer,
+    fix_snv_definition,
     fix_unsupported_phrases,
     fix_tool_mentions,
     fix_note_copies,
@@ -587,6 +588,10 @@ def buscar_estructuradamente(
         total_matches=total_matches(rows),
         glossary=consequence_glossary(consequences + variant_type_labels(rows)),
     )
+
+
+# Clave de la definición de SNV en el registro de evidencias.
+SNV_EVIDENCE_KEY = "so:SO:0001483"
 
 
 def variant_type_labels(rows):
@@ -1829,12 +1834,19 @@ def render_tool_result(tool_name, payload, delivered, omitted, glossary=()):
 
     if glossary:
         lines.append(
-            "Definiciones de Sequence Ontology de las consecuencias anteriores "
-            "(si explicas qué significa una consecuencia, copia la definición "
+            "Definiciones de Sequence Ontology de los términos anteriores "
+            "(si explicas qué significa uno, copia la definición de ese mismo término "
             "tal como aparece aquí, entre comillas, y cítala; si está en español, no la "
             "pases al inglés):"
         )
         lines.extend(f"[{item['id']}] {item['content']}" for item in glossary)
+
+    truncated = [f"[{item['id']}]" for item in delivered if item.get("truncated")]
+    if truncated:
+        lines.append(
+            f"Texto cortado por longitud: {', '.join(truncated)}. No deduzcas ni completes lo "
+            "que falta al final; si el usuario lo necesita, dile que ese dato no se alcanzó a mostrar."
+        )
 
     if omitted:
         lines.append(f"Se omitieron {omitted} resultados por el límite de contexto.")
@@ -2360,6 +2372,12 @@ def stream_answer(query, session, extra=None):
             answer_text, phrase_fixes = fix_unsupported_phrases(
                 answer_text, [item["content"] for item in session.evidence.items],
             )
+            # "SNV" explicado con la definición de missense_variant.
+            snv_id = session.evidence.ids_by_key.get(SNV_EVIDENCE_KEY)
+            if allowed_ids is not None and snv_id not in allowed_ids:
+                snv_id = None
+            answer_text, snv_fixes = fix_snv_definition(answer_text, snv_id)
+            phrase_fixes += snv_fixes
             # Nombres internos de herramientas ("puedes consultarlo con la
             # herramienta `buscar_estructuradamente`"): el usuario no puede
             # llamarlas; se reescribe como un ofrecimiento del asistente.

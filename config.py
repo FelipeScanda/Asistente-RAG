@@ -108,7 +108,7 @@ PUBMED_GRADING = os.getenv("GENOMIA_PUBMED_GRADING", "0").strip().lower() in ("1
 
 # Control de contexto: caracteres por evidencia y total de evidencias nuevas
 # que se entregan al LLM en una misma pregunta.
-MAX_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_EVIDENCE_CHARS", 2000)
+MAX_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_EVIDENCE_CHARS", 2500)
 MAX_TURN_EVIDENCE_CHARS = _get_int("GENOMIA_MAX_TURN_EVIDENCE_CHARS", 8000)
 
 # Recorte del historial (history.py): antes de cada turno, si el historial

@@ -216,6 +216,106 @@ class PhraseFixTests(unittest.TestCase):
         self.assertEqual(self.fix(text), (text, []))
 
 
+class SnvDefinitionTests(unittest.TestCase):
+    """SNV explicado con la definición de missense_variant."""
+
+    def fix(self, text, snv_id=3):
+        from evidence import fix_snv_definition
+        return fix_snv_definition(text, snv_id)
+
+    def test_missense_definition_is_replaced_and_cited(self):
+        text, changes = self.fix(
+            "Es un **SNV** (Single Nucleotide Variant), lo cual significa que es una variante de "
+            "secuencia que cambia una o más bases y da como resultado una secuencia de aminoácidos "
+            "diferente [2].\n\nSu consecuencia es missense_variant [1]."
+        )
+        self.assertNotIn("aminoácidos", text)
+        self.assertIn("lo cual significa que en una posición de un solo nucleótido", text)
+        self.assertIn("alternativas de secuencia [3].\n\nSu consecuencia es missense_variant [1].", text)
+        self.assertEqual([change["kind"] for change in changes], ["definicion_snv"])
+
+    def test_correct_sentences_are_kept(self):
+        for text in (
+            "Es un SNV, lo que significa que hay una diferencia en un solo nucleótido [3].",
+            "Es missense_variant, lo que significa que cambia una o más bases [2].",
+            "Es un SNV missense, lo que significa que cambia la secuencia de aminoácidos [2].",
+            # El efecto de esta variante concreta sí está en su ficha.
+            "Es un SNV, lo que significa que la arginina en la posición 534 cambia a glutamina [1].",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.fix(text), (text, []))
+
+    def test_without_the_definition_nothing_changes(self):
+        text = "Es un SNV, lo que significa que cambia la secuencia de aminoácidos."
+        self.assertEqual(self.fix(text, None), (text, []))
+
+
+class AlleleTests(unittest.TestCase):
+    """Alelos de genes en la hebra inversa y fichas cortadas."""
+
+    @staticmethod
+    def row(changes):
+        """Variante con un cambio por alelo: {alelo: (c., p.)}."""
+
+        annotations = []
+        for allele, (coding, protein) in changes.items():
+            annotations += [
+                {"annotation_type": "clinical_significance", "allele": allele, "gene_symbol": "F5",
+                 "clinical_significance": "benign", "source_name": "ClinVar"},
+                {"annotation_type": "functional_consequence", "allele": allele, "gene_symbol": "F5",
+                 "transcript_id": "NM_1.5", "hgvs": f"NM_1.5:{coding}", "protein_change": protein,
+                 "consequence": "missense_variant", "source_name": "dbSNP"},
+            ]
+        return {
+            "variant_id": "v1", "canonical_name": "F5 c.1601G>A", "variant_type": "SNV",
+            "status": "active", "dbsnp_identifiers": ["rs6025"], "annotations": annotations,
+            "placements": [
+                {"assembly": "GRCh38", "contig": "1", "start_pos": 10, "end_pos": 10,
+                 "reference_allele": "C", "alternate_allele": allele, "is_canonical": allele == "T"}
+                for allele in changes
+            ],
+        }
+
+    def content(self, changes):
+        from evidence import variant_evidence
+        return variant_evidence(self.row(changes))["content"]
+
+    def test_reverse_strand_letters_are_explained(self):
+        content = self.content({"T": ("c.1601G>A", "p.R534Q"), "A": ("c.1601G>T", "p.R534L")})
+        self.assertIn("NM_1.5:c.1601G>T (letras de la hebra del gen; en el genoma, alelo A)", content)
+        self.assertIn("NM_1.5:c.1601G>A (letras de la hebra del gen; en el genoma, alelo T)", content)
+
+    def test_forward_strand_has_no_notice(self):
+        content = self.content({"T": ("c.1601C>T", "p.R534Q"), "A": ("c.1601C>A", "p.R534L")})
+        self.assertNotIn("hebra", content)
+
+    def test_protein_change_goes_next_to_the_allele(self):
+        content = self.content({"T": ("c.1601G>A", "p.R534Q"), "A": ("c.1601G>T", "p.R534L")})
+        last = content[content.index("Alelo A:"):]
+        self.assertLess(last.index("p.R534L"), last.index("benign"))
+        self.assertNotIn("transcrito", content)  # el HGVS ya lo nombra
+
+    def test_single_allele_keeps_order_and_transcript(self):
+        content = self.content({"T": ("c.1601G>A", "p.R534Q")})
+        self.assertLess(content.index("benign"), content.index("p.R534Q"))
+        self.assertIn("transcrito NM_1.5", content)
+
+    def test_truncated_evidence_is_announced(self):
+        registry = rag.EvidenceRegistry(20, 1000)
+        delivered, _ = registry.add_all([
+            {"key": "a", "content": "x" * 50, "citation": "A"},
+            {"key": "b", "content": "corta", "citation": "B"},
+        ])
+        rendered = rag.render_tool_result("buscar_estructuradamente", {}, delivered, 0)
+        self.assertIn("Texto cortado por longitud: [1].", rendered)
+        self.assertNotIn("Texto cortado", rag.render_tool_result("x", {}, delivered[1:], 0))
+
+    def test_snv_is_presented_as_a_type_not_a_consequence(self):
+        missense, snv = (item["content"] for item in rag.consequence_glossary(["missense_variant", "SNV"]))
+        self.assertIn("es el tipo de variante", snv)
+        self.assertNotIn("es el tipo de variante", missense)
+
+
 class MemoryNoteTests(unittest.TestCase):
 
     def test_pubmed_results_carry_note(self):
