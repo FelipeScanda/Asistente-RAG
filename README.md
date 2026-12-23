@@ -1316,7 +1316,7 @@ Pruebas: `tests/test_tool_output_fixes.py` (`SnvDefinitionTests`,
 
 **Significancia omitida y cambio proteico de otro alelo** (2026-12-22; no
 cambia `PROMPT_VERSION` ni lo que recibe el modelo: actúa sobre la respuesta
-final; **falta medirlo con el juez**). Corrige los dos errores que quedaban:
+final; medido en `preguntas-dev` y `preguntas-v2`). Corrige los dos errores que quedaban:
 
 - `evidence.complete_significance` (I-014). Si la respuesta da solo una parte
   de las significancias de un alelo y omite *pathogenic*, agrega una nota
@@ -1346,6 +1346,33 @@ preguntas. No se corrige la omisión de otras significancias (por ejemplo, decir
 
 `preguntas-dev` pasa a 75 (DEV-I-014 a DEV-I-016 y DEV-L-024; las 71 anteriores
 son idénticas). Pruebas: `ProteinPairTests` y `CompleteSignificanceTests`.
+
+**Medido** (`pdev-significancia-v100s-2026-12-22` y
+`pv2-significancia-v100s-2026-12-22`, V100S, CUDA confirmado, 0 errores; en dev
+71 juicios reutilizados y 4 nuevos, en v2 174 y 3):
+
+| Conjunto | Corrida | CR | CF | RA | F1 abst. |
+|---|---|---|---|---|---|
+| dev, 71 comunes | `pdev-alelos` y `pdev-significancia` (iguales) | 94,6 % | 93,4 % | 100 % | 100 % |
+| dev, 75 | `pdev-significancia` | 95,0 % | 93,1 % | 100 % | 100 % |
+| v2, 93 de v1 | `pv2-alelos` | 100 % | 95,9 % | 100 % | 100 % |
+| v2, 93 de v1 | `pv2-significancia` | 100 % | 96,1 % | 100 % | 100 % |
+| v2, 84 nuevas | `pv2-alelos` | 95,7 % | 89,1 % | 100 % | 100 % |
+| v2, 84 nuevas | `pv2-significancia` | 95,7 % | 89,3 % | 100 % | 100 % |
+| v2, total | `pv2-alelos` | 98,0 % | 92,7 % | 100 % | 100 % |
+| v2, total | `pv2-significancia` | 98,0 % | 92,9 % | 100 % | 100 % |
+
+- **Cumple el criterio en las 93 de v1** y no hay regresiones: las 71 respuestas
+  comunes de dev son idénticas y en v2 solo cambian B-004, B-008 e I-014, lo que
+  se había previsto sin conexión. En esas tres el modelo escribió lo mismo que
+  antes; la diferencia es la corrección.
+- B-008 (0,83 → 1) e I-014 (0,8 → 1) quedan sin frases sin respaldo. La mejora de
+  CF es chica porque son 2 frases de 70.
+- En las 4 preguntas nuevas de dev la corrección actuó en DEV-L-024 (rs1800562:
+  el modelo solo decía risk-factor). DEV-I-016 dio pathogenic y benign por su
+  cuenta, y DEV-I-014 y DEV-I-015 no cruzaron alelos. Tienen otras frases sin
+  respaldo: "codón en la posición 421" (es el nucleótido), "exón 12" y la
+  respuesta a ivacaftor atribuida a los dos alelos.
 
 **Reintento de PubMed** (`web_search.get_with_retry`, 2026-12-22; no cambia
 `PROMPT_VERSION`). Un solo error 500 dejaba la pregunta sin literatura. Ahora
