@@ -54,6 +54,8 @@ from evidence import (
     comparison_evidence,
     finalize_answer,
     fix_snv_definition,
+    fix_protein_pairs,
+    complete_significance,
     fix_unsupported_phrases,
     fix_tool_mentions,
     fix_note_copies,
@@ -2378,6 +2380,16 @@ def stream_answer(query, session, extra=None):
                 snv_id = None
             answer_text, snv_fixes = fix_snv_definition(answer_text, snv_id)
             phrase_fixes += snv_fixes
+            # Solo evidencias citables: la nota de significancia las cita.
+            citable = [
+                item for item in session.evidence.items
+                if allowed_ids is None or item["id"] in allowed_ids
+            ]
+            # "c.499G>A (p.E167*)": el cambio ADN de un alelo y el proteico de otro.
+            answer_text, pair_fixes = fix_protein_pairs(answer_text, citable)
+            # "benign" cuando la base dice "benign; pathogenic".
+            answer_text, significance_fixes = complete_significance(answer_text, citable)
+            phrase_fixes += pair_fixes + significance_fixes
             # Nombres internos de herramientas ("puedes consultarlo con la
             # herramienta `buscar_estructuradamente`"): el usuario no puede
             # llamarlas; se reescribe como un ofrecimiento del asistente.

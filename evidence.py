@@ -266,6 +266,16 @@ def _annotation_lines(placements, annotations):
     return lines
 
 
+CODING_NAME = re.compile(r"\bc\.[^\s():]+")
+
+
+def _coding_name(text):
+    """Parte ``c.`` de un nombre o de un HGVS ("c.499G>A"), o None."""
+
+    match = CODING_NAME.search(str(text or ""))
+    return match.group(0) if match else None
+
+
 def variant_evidence(row):
     """Convierte una fila de ``search_structured`` en evidencia."""
 
@@ -845,6 +855,157 @@ def fix_snv_definition(text, snv_id):
         return fixed + sentence[len(body):]
 
     return SENTENCE.sub(fix_sentence, text), changes
+
+
+CODING_PROTEIN_PAIR = re.compile(
+    r"(?P<coding>\bc\.[-*]?\d+[-+_\d]*[A-Za-z>]+)(?P<between>[*`$]*\s*\([*`$]*)"
+    r"(?P<protein>p\.[A-Z]\d+[A-Z*=])"
+)
+
+
+def _variant_rows(items):
+    """(número, fila) de las variantes de GenomIA entre las evidencias."""
+
+    return [
+        (item["id"], item["data"]) for item in items or []
+        if item.get("source_type") == "genomia_variant" and isinstance(item.get("data"), dict)
+    ]
+
+
+def fix_protein_pairs(text, items):
+    """Corrige "c.499G>A (p.E167*)", que une cambios de dos alelos.
+
+    ``items`` son evidencias del registro. Si el cambio ``c.`` y el proteico
+    son de la misma variante pero de alelos distintos, se reemplaza el ``c.``
+    por el que la base registra para ese cambio proteico: el nombre del título
+    (alelo canónico) es lo que el modelo copia de más. No se toca si el cambio
+    proteico corresponde a más de un ``c.``. Devuelve (texto, cambios).
+    """
+
+    pairs = []
+    for _, row in _variant_rows(items):
+        by_protein = {}
+        for annotation in row.get("annotations") or []:
+            coding = _coding_name(annotation.get("hgvs"))
+            if coding and annotation.get("protein_change"):
+                by_protein.setdefault(annotation["protein_change"], set()).add(coding)
+        pairs.append(by_protein)
+    changes = []
+
+    def fix_pair(match):
+        coding, protein = match["coding"], match["protein"]
+        for by_protein in pairs:
+            right = by_protein.get(protein)
+            if not right or coding not in set().union(*by_protein.values()):
+                continue
+            if coding in right or len(right) > 1:
+                return match.group(0)
+            fixed = f"{next(iter(right))}{match['between']}{protein}"
+            changes.append({"kind": "alelo_cruzado", "before": match.group(0), "after": fixed})
+            return fixed
+        return match.group(0)
+
+    return CODING_PROTEIN_PAIR.sub(fix_pair, text), changes
+
+
+PATHOGENIC_TERM = re.compile(r"^(?:likely-)?pathogenic")
+PATHOGENIC_STATED = re.compile(r"\bpathogenic\b|patog[eé]nic[ao]s?\b", re.IGNORECASE)
+NOT_PATHOGENIC = re.compile(
+    r"\b(?:no|ni|non|not|ninguna?|sin)\b[^.\n;:]{0,40}?(?:patog[eé]nic[ao]s?|pathogenic)\b",
+    re.IGNORECASE,
+)
+NOT_PATHOGENIC_GLOSS = re.compile(
+    r"\s*\((?:es decir,\s*)?(?:no|non|not)[\s-]+(?:es\s+)?(?:patog[eé]nic[ao]|pathogenic)\)"
+    r"|,?\s+(?:aunque|pero|y)\s+no\s+(?:es|se\s+(?:considera|clasifica\s+como))\s+"
+    r"(?:patog[eé]nic[ao]|pathogenic)(?=\s*(?:\[\d+\]\s*)?[.,;\n]|\s*$)",
+    re.IGNORECASE,
+)
+
+
+def _variant_names(row):
+    """Textos con que una respuesta puede nombrar la variante."""
+
+    names = _dbsnp_ids(row.get("dbsnp_identifiers"))
+    coding = _coding_name(row.get("canonical_name"))
+    return [name.split(" [")[0] for name in names] + ([coding] if coding else [])
+
+
+def _variant_passages(text, rows):
+    """{número: fragmento de ``text`` que habla de esa variante}.
+
+    Cada línea pertenece a la última variante nombrada; una línea que nombra
+    varias pertenece a todas. Así, en una lista, "drug-response" de una
+    variante no se atribuye a otra. Una variante sin nombrar no tiene
+    fragmento, salvo que sea la única consultada.
+    """
+
+    if len(rows) == 1:
+        return {rows[0][0]: text}
+    passages, current = {}, []
+    for line in text.splitlines():
+        named = [
+            number for number, row in rows
+            if any(re.search(rf"(?<![\w.]){re.escape(n)}(?!\w)", line) for n in _variant_names(row))
+        ]
+        current = named or current
+        for number in current:
+            passages[number] = f"{passages.get(number, '')}\n{line}"
+    return passages
+
+
+def _states_term(term, passage):
+    """¿El fragmento da esta significancia, en inglés o como "benigna"?"""
+
+    if re.search(rf"(?<![\w-]){re.escape(term)}(?![\w-])", passage, re.IGNORECASE):
+        return True
+    return term == "benign" and re.search(
+        r"(?<!probablemente )\bbenign[ao]\b", passage, re.IGNORECASE) is not None
+
+
+def complete_significance(text, items):
+    """Agrega la significancia pathogenic que la respuesta omitió.
+
+    Un alelo puede tener varias significancias en ClinVar ("benign;
+    pathogenic"). Si la respuesta da solo las otras, el usuario entiende lo
+    contrario de lo que dice la base (rs1042522, I-014: "benign (no
+    patogénica)"). Se agrega una nota citada con la lista completa y se quita
+    esa glosa, o la frase "aunque no se considera patogénica", que la nota
+    contradice. Solo actúa si la respuesta ya informa parte de la lista: no
+    agrega significancias a quien preguntó por otra cosa.
+    Devuelve (texto, cambios).
+    """
+
+    rows = _variant_rows(items)
+    passages = _variant_passages(text, rows)
+    notes, changes = [], []
+    for number, row in rows:
+        passage = passages.get(number)
+        if not passage or PATHOGENIC_STATED.search(NOT_PATHOGENIC.sub("", passage)):
+            continue
+        label = (_variant_names(row) or [row.get("canonical_name")])[0]
+        for annotation in row.get("annotations") or []:
+            terms = [
+                term.strip()
+                for term in str(annotation.get("clinical_significance") or "").split(";")
+            ]
+            missing = [term for term in terms if PATHOGENIC_TERM.match(term)]
+            if not missing or not any(
+                _states_term(term, passage) for term in terms if term not in missing
+            ):
+                continue
+            allele = annotation.get("allele")
+            subject = f"el alelo {allele} de {label}" if allele else label
+            notes.append(
+                f"{subject} también figura como {' y '.join(missing)} "
+                f"(lista completa: {'; '.join(terms)}) [{number}]"
+            )
+    if not notes:
+        return text, changes
+
+    fixed = NOT_PATHOGENIC_GLOSS.sub("", text) if len(rows) == 1 else text
+    note = f"En la base, {'; '.join(notes)}."
+    changes.append({"kind": "significancia_omitida", "before": "", "after": note})
+    return add_before_references(fixed, note), changes
 
 
 def fix_unsupported_phrases(text, evidence_texts):

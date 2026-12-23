@@ -11,7 +11,10 @@ import numpy as np
 
 import rag
 from condition_search import ConditionIndex
-from evidence import frequency_evidence, protein_change_text, variant_evidence
+from evidence import (
+    complete_significance, fix_protein_pairs, frequency_evidence, protein_change_text,
+    variant_evidence,
+)
 from test_tools import tool_call
 
 
@@ -316,6 +319,93 @@ class AlleleTests(unittest.TestCase):
         self.assertNotIn("es el tipo de variante", missense)
 
 
+def _variant_item(number, name, rs_id, annotations):
+    """Evidencia de variante como la guarda el registro (con su fila en data)."""
+
+    row = {"variant_id": f"v{number}", "canonical_name": name,
+           "dbsnp_identifiers": [rs_id], "annotations": annotations, "placements": []}
+    return {**variant_evidence(row), "id": number}
+
+
+TM6SF2 = _variant_item(1, "TM6SF2 c.499G>A (p.E167K)", "rs58542926", [
+    {"allele": "T", "hgvs": "NM_1.3:c.499G>A", "protein_change": "p.E167K"},
+    {"allele": "A", "hgvs": "NM_1.3:c.499G>T", "protein_change": "p.E167*"},
+])
+TP53 = _variant_item(1, "TP53 c.215C>G (p.P72R)", "rs1042522", [
+    {"allele": "C", "hgvs": "NM_2.6:c.215C>G", "protein_change": "p.P72R",
+     "clinical_significance": "benign; pathogenic"},
+    {"allele": "A", "hgvs": "NM_2.6:c.215C>T", "protein_change": "p.P72L",
+     "clinical_significance": "uncertain-significance"},
+])
+
+
+class ProteinPairTests(unittest.TestCase):
+    """Cambio c. de un alelo con el cambio proteico de otro (B-008)."""
+
+    def test_crossed_pair_is_fixed(self):
+        text, changes = fix_protein_pairs("Variante: **c.499G>A** (p.E167*) [1].", [TM6SF2])
+        self.assertEqual(text, "Variante: **c.499G>T** (p.E167*) [1].")
+        self.assertEqual(changes[0]["kind"], "alelo_cruzado")
+
+    def test_right_or_unknown_pairs_are_kept(self):
+        for text in ("c.499G>A (p.E167K)", "c.499G>T (p.E167*)", "c.10A>G (p.E167*)",
+                     "c.499G>A (p.R5Q)"):
+            self.assertEqual(fix_protein_pairs(text, [TM6SF2]), (text, []))
+
+    def test_ambiguous_protein_change_is_kept(self):
+        item = _variant_item(1, "CYP2C19 c.681G>A (p.P227P)", "rs4244285", [
+            {"allele": "A", "hgvs": "NM_1.3:c.681G>A", "protein_change": "p.P227P"},
+            {"allele": "C", "hgvs": "NM_1.3:c.681G>C", "protein_change": "p.P227P"},
+            {"allele": "T", "hgvs": "NM_1.3:c.681G>T", "protein_change": "p.P227A"},
+        ])
+        text = "c.681G>T (p.P227P)"
+        self.assertEqual(fix_protein_pairs(text, [item]), (text, []))
+
+
+class CompleteSignificanceTests(unittest.TestCase):
+    """Significancia pathogenic omitida (I-014)."""
+
+    def test_omission_adds_note_and_drops_gloss(self):
+        text, changes = complete_significance(
+            "Se clasifica como benign (no patogénica) según ClinVar [1].", [TP53])
+        self.assertIn("Se clasifica como benign según ClinVar [1].", text)
+        self.assertIn("el alelo C de rs1042522 también figura como pathogenic "
+                      "(lista completa: benign; pathogenic) [1].", text)
+        self.assertEqual(changes[0]["kind"], "significancia_omitida")
+
+    def test_negated_mention_counts_as_omission(self):
+        for text, kept in (
+            ("Es benigna y no se considera patogénica [1].", "Es benigna [1]."),
+            ("Es benign, aunque no se considera patogénica.", "Es benign."),
+            ("Es benign. No es patogénica para todos [1].", "No es patogénica para todos [1]."),
+        ):
+            fixed, changes = complete_significance(text, [TP53])
+            self.assertEqual(len(changes), 1)
+            self.assertIn(kept, fixed)
+
+    def test_no_note_when_stated_or_not_discussed(self):
+        for text in ("Es benign y pathogenic [1].", "Figura como benigna y patogénica [1].",
+                     "Está en el gen TP53, cromosoma 17 [1].",
+                     "El alelo A es uncertain-significance [1]."):
+            self.assertEqual(complete_significance(text, [TP53]), (text, []))
+
+    def test_list_attributes_each_line_to_its_variant(self):
+        other = _variant_item(2, "ABCG2 c.421C>A", "rs2231142", [
+            {"allele": "A", "hgvs": "NM_3.1:c.421C>A", "clinical_significance": "benign"},
+        ])
+        # Solo se dice "benign" de rs2231142; de rs1042522 no se dio significancia.
+        text = "- rs1042522: SNV [1].\n- rs2231142\n  - benign [2]."
+        self.assertEqual(complete_significance(text, [TP53, other]), (text, []))
+        text = "- rs2231142: benign [2].\n- rs1042522\n  - benign [1]."
+        fixed, _ = complete_significance(text, [TP53, other])
+        self.assertIn("rs1042522 también figura como pathogenic", fixed)
+
+    def test_unnamed_variant_is_ignored(self):
+        other = _variant_item(2, "ABCG2 c.421C>A", "rs2231142", [])
+        text = "- rs2231142: benign [2]."
+        self.assertEqual(complete_significance(text, [TP53, other]), (text, []))
+
+
 class MemoryNoteTests(unittest.TestCase):
 
     def test_pubmed_results_carry_note(self):
@@ -358,6 +448,26 @@ class PhraseFixInTurnTests(unittest.TestCase):
         self.assertTrue(record["answer"].startswith("Es del gen LDLR [1]."))
         self.assertEqual(record["phrase_fixes"][0]["kind"], "nombre_gen")
         self.assertIn("Low Density", record["raw_answer"])
+
+    def test_turn_completes_significance(self):
+        import os
+        import tempfile
+        from langchain_core.messages import AIMessage
+        from test_tools import FakeLLM
+
+        session = rag.Session()
+        session.evidence.add_all([{k: v for k, v in TP53.items() if k != "id"}])
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(rag, "TURN_LOG_PATH", os.path.join(directory, "t.jsonl")), \
+                mock.patch.object(rag, "TOOL_CHECK", False), \
+                mock.patch.object(rag, "LLM", FakeLLM()), \
+                mock.patch.object(rag, "LLM_WITH_TOOLS", FakeLLM(AIMessage(
+                    content="Se clasifica como benign (no patogénica) [1]."))):
+            record = rag.answer_question("¿y qué significancia tiene rs1042522?", session)
+        self.assertIn("también figura como pathogenic", record["answer"])
+        self.assertLess(record["answer"].index("también figura"),
+                        record["answer"].index("Referencias"))
+        self.assertEqual(record["phrase_fixes"][0]["kind"], "significancia_omitida")
 
 
 class ToolMentionTests(unittest.TestCase):

@@ -1314,6 +1314,39 @@ confirmado; 87 juicios reutilizados y 90 nuevos; 0 errores; media 8,2 s):
 Pruebas: `tests/test_tool_output_fixes.py` (`SnvDefinitionTests`,
 `AlleleTests`).
 
+**Significancia omitida y cambio proteico de otro alelo** (2026-12-22; no
+cambia `PROMPT_VERSION` ni lo que recibe el modelo: actúa sobre la respuesta
+final; **falta medirlo con el juez**). Corrige los dos errores que quedaban:
+
+- `evidence.complete_significance` (I-014). Si la respuesta da solo una parte
+  de las significancias de un alelo y omite *pathogenic*, agrega una nota
+  citada antes de las referencias: "En la base, el alelo C de rs1042522 también
+  figura como pathogenic (lista completa: benign; pathogenic) [1]". Si se
+  consultó una sola variante, quita además "(no patogénica)" o "aunque no se
+  considera patogénica", que la nota contradice. No agrega nada si la respuesta
+  no habla de la significancia. En una lista, cada línea se atribuye a la
+  variante que nombra. Una negación con otra forma no se borra: queda con la
+  nota al final.
+- `evidence.fix_protein_pairs` (B-008). En "c.499G>A (p.E167*)", si los dos
+  cambios son de alelos distintos de la misma variante, reemplaza el `c.` por el
+  que la base registra para ese cambio proteico (`c.499G>T`). No toca nada si el
+  cambio proteico corresponde a más de un `c.`.
+
+Medido sin conexión sobre 4.933 respuestas guardadas: `fix_protein_pairs` cambia
+5 (todas B-008) y `complete_significance` 46 (B-010, DEV-K-005, B-004, D-002,
+I-014 y V3-B-004). En `pv2-alelos` cambian solo B-004, B-008 e I-014; en
+`pdev-alelos`, ninguna. Quedan en el registro (`phrase_fixes`) como
+`alelo_cruzado` y `significancia_omitida`. El texto provisional del streaming no
+las trae: aparecen en la respuesta oficial (`done`).
+
+Probado y descartado: agregar a la ficha "c.499G>A es del alelo T". En el Mac el
+modelo repitió igual el error de B-008, y la frase cambiaba la entrada de otras
+preguntas. No se corrige la omisión de otras significancias (por ejemplo, decir
+*pathogenic* y omitir *benign*).
+
+`preguntas-dev` pasa a 75 (DEV-I-014 a DEV-I-016 y DEV-L-024; las 71 anteriores
+son idénticas). Pruebas: `ProteinPairTests` y `CompleteSignificanceTests`.
+
 **Reintento de PubMed** (`web_search.get_with_retry`, 2026-12-22; no cambia
 `PROMPT_VERSION`). Un solo error 500 dejaba la pregunta sin literatura. Ahora
 los fallos pasajeros (5xx, 429, red o tiempo agotado) se repiten hasta dos
@@ -1493,7 +1526,7 @@ locales:
 | `preguntas-v1` | `evaluation/queries.jsonl` | plantillas + `manual_queries.json` | 93 (A–H) | evaluación hasta el prompt `16072cd5a706` |
 | `preguntas-v2` | `evaluation/preguntas_v2.jsonl` | las 93 de `preguntas-v1` + `preguntas_v2_manual.json` | 177 (A–M) | evaluación desde el prompt `06b64b10cb4e` |
 | `preguntas-v3` | `evaluation/preguntas_v3.jsonl` | `preguntas_v3_manual.json` | 102 (A–M) | verificación a ciegas (2026-12-19) |
-| `preguntas-dev` | `evaluation/preguntas_dev.jsonl` | `preguntas_dev_manual.json` | 71 (I–M; 54 hasta el 2026-12-19, luego 58, 66 con DEV-M-06 y 71 desde el 2026-12-22) | **solo** para desarrollar el prompt |
+| `preguntas-dev` | `evaluation/preguntas_dev.jsonl` | `preguntas_dev_manual.json` | 75 (I–M; 54 hasta el 2026-12-19, luego 58, 66 con DEV-M-06, 71 y 75 desde el 2026-12-22) | **solo** para desarrollar el prompt |
 
 Los conjuntos se llaman `preguntas-...` para no confundirlos con los nombres
 de las corridas: `v2-2026-12-02` y `v3-2026-12-02` son la segunda y la
